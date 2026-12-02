@@ -1,0 +1,32 @@
+name: Deploy Townneed on Windows
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    # Requires a self-hosted Windows runner with Docker Desktop running.
+    runs-on: [self-hosted, Windows]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Verify Docker
+        shell: pwsh
+        run: docker version
+
+      - name: Deploy containers
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "deploy/.env")) {
+            throw "deploy/.env is missing on the self-hosted runner. Copy deploy/.env.example to deploy/.env and fill production values."
+          }
+          docker compose --env-file deploy/.env up -d --build --remove-orphans
+          docker compose --env-file deploy/.env ps
+
+      - name: Show failed container logs
+        if: failure()
+        shell: pwsh
+        run: docker compose --env-file deploy/.env logs --tail=100
