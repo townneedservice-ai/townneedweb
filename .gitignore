@@ -36,5 +36,8 @@ Thumbs.db
 *.key
 *.crt
 
+# Local GitHub Actions runner
+actions-runner/
+
 # Prisma generated files
 **/lib/generated/prisma/
