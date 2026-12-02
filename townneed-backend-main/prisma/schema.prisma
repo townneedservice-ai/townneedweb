@@ -1,0 +1,208 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model WhatsappSettings {
+  id              Int      @id @default(1)
+  enabled         Boolean  @default(false)
+  whatsappNumber  String   @default("")
+  headerTitle     String   @default("Chat with TownNeed")
+  headerSubtitle  String   @default("Typically replies within a few minutes")
+  welcomeMessage  String   @default("")
+  messageTemplate String   @default("")
+  position        String   @default("bottom-right")
+  bottomOffset    Int      @default(24)
+  sideOffset      Int      @default(24)
+  updatedAt       DateTime @updatedAt
+}
+
+model WhatsappQuickButton {
+  id            String  @id @default(uuid())
+  emoji         String  @default("")
+  label         String
+  serviceName   String?
+  customMessage String?
+  sortOrder     Int     @default(0)
+}
+
+model Category {
+  id        Int      @id @default(autoincrement())
+  label     String
+  meta      String
+  icon      String
+  image     String?
+  parentId  Int?
+  parent    Category? @relation("CategoryTree", fields: [parentId], references: [id], onDelete: Cascade)
+  children  Category[] @relation("CategoryTree")
+  createdAt DateTime @default(now())
+
+  @@index([parentId])
+}
+
+model Vendor {
+  id         Int      @id @default(autoincrement())
+  name       String   @unique
+  category   String
+  subcategories String[] @default([])
+  zone       String
+  rating     Float
+  jobs       Int
+  status     String
+  distanceKm Float
+  price      Int
+  badge      String
+  image      String?
+  mobileNumber       String?
+  whatsappNumber     String?
+  email              String?
+  address            String?
+  serviceArea        String?
+  availabilityStatus String   @default("available")
+  createdAt  DateTime @default(now())
+}
+
+model SupportTicket {
+  id            String   @id
+  bookingId     String?
+  category      String
+  subject       String
+  description   String
+  priority      String   @default("Medium")
+  status        String   @default("Open")
+  guestId       String
+  customerName  String?
+  contactNumber String?
+  vendorName    String?
+  service       String?
+  assignedAdmin String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  messages      TicketMessage[]
+  attachments   TicketAttachment[]
+  statusHistory TicketStatusHistory[]
+
+  @@index([guestId])
+  @@index([status])
+}
+
+model TicketMessage {
+  id         String        @id @default(uuid())
+  ticketId   String
+  ticket     SupportTicket @relation(fields: [ticketId], references: [id])
+  senderType String
+  senderName String?
+  body       String?
+  createdAt  DateTime      @default(now())
+  readAt     DateTime?
+  seenAt     DateTime?
+
+  attachments TicketAttachment[]
+
+  @@index([ticketId])
+}
+
+model TicketAttachment {
+  id        String         @id @default(uuid())
+  ticketId  String
+  ticket    SupportTicket  @relation(fields: [ticketId], references: [id])
+  messageId String?
+  message   TicketMessage? @relation(fields: [messageId], references: [id])
+  fileName  String
+  filePath  String
+  mimeType  String?
+  size      Int?
+  createdAt DateTime       @default(now())
+
+  @@index([ticketId])
+  @@index([messageId])
+}
+
+model TicketStatusHistory {
+  id        String        @id @default(uuid())
+  ticketId  String
+  ticket    SupportTicket @relation(fields: [ticketId], references: [id])
+  oldStatus String?
+  newStatus String
+  changedBy String?
+  changedAt DateTime      @default(now())
+
+  @@index([ticketId])
+}
+
+model Service {
+  id                Int      @id @default(autoincrement())
+  categoryId        Int?
+  categoryLabel     String
+  subcategoryLabels String[] @default([])
+  vendorId          Int
+  vendorName        String?
+  name              String
+  description       String?
+  image             String?
+  price             Int?
+  mrp               Int?
+  status            String   @default("active")
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @default(now()) @updatedAt
+
+  @@index([vendorId])
+  @@index([categoryId])
+}
+
+model Booking {
+  id             Int      @id @default(autoincrement())
+  bookingId      String   @unique
+  reference      String   @unique
+  service        String
+  serviceName    String?
+  customerName   String
+  address        String
+  locality       String
+  contactNumber  String
+  description    String?
+  slot           String
+  date           String
+  status         String   @default("unassigned")
+  urgency        String   @default("normal")
+  userId         Int?
+  user           UserAccount? @relation(fields: [userId], references: [id], onDelete: SetNull)
+  vendorId       String?
+  vendorName     String?
+  whatsappStatus String   @default("NOT_SENT")
+  telegramStatus String   @default("NOT_SENT")
+  createdAt      DateTime @default(now())
+
+  assignments BookingAssignment[]
+
+  @@index([userId])
+}
+
+model BookingAssignment {
+  id                 Int      @id @default(autoincrement())
+  bookingId          Int
+  booking            Booking  @relation(fields: [bookingId], references: [id])
+  vendorId           Int
+  vendorName         String
+  previousVendorId   Int?
+  previousVendorName String?
+  assignedBy         String?
+  assignedAt         DateTime @default(now())
+
+  @@index([bookingId])
+}
+
+model UserAccount {
+  id            Int       @id @default(autoincrement())
+  fullName      String
+  contactNumber String    @unique
+  address       String
+  locality      String
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @default(now()) @updatedAt
+  bookings      Booking[]
+}

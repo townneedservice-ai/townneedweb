@@ -1,0 +1,351 @@
+"use client";
+
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Bug, Cog, Hammer, LayoutGrid, PaintBucket, ShieldCheck, Snowflake, Sparkles, Wrench, Zap } from "lucide-react";
+import { CustomerChrome } from "@/components/CustomerChrome";
+import { apiJson } from "@/lib/api";
+import { categories as fallbackCategories, categoryImages } from "@/lib/site-data";
+
+const fallbackServices = [];
+
+function ArrowRightIcon({ className }) {
+  return (
+    <svg viewBox="0 0 20 20" fill="none" aria-hidden="true" className={className}>
+      <path d="M4 10h12M11 5l5 5-5 5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+const CATEGORY_ICONS = {
+  plumbing: Wrench,
+  electrical: Zap,
+  cleaning: Sparkles,
+  ac: Snowflake,
+  carpentry: Hammer,
+  pest: Bug,
+  appliance: Cog,
+  painting: PaintBucket,
+};
+
+function CategoryIcon({ icon, className }) {
+  const Icon = CATEGORY_ICONS[icon] || LayoutGrid;
+  return <Icon className={className} />;
+}
+
+function formatMoney(value) {
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed)) return null;
+  return `Rs ${parsed.toLocaleString("en-IN")}`;
+}
+
+function ServiceCard({ item, categoryIconMap }) {
+  const bookingHref = `/booking?service=${encodeURIComponent(item.categoryLabel || "")}&serviceName=${encodeURIComponent(item.name || "")}`;
+  const photoSrc = item.image || categoryImages[item.categoryLabel];
+  const categoryIcon = categoryIconMap[item.categoryLabel];
+  const price = formatMoney(item.price);
+  const mrp = formatMoney(item.mrp);
+
+  return (
+    <div className="group relative overflow-hidden flex flex-col gap-5 rounded-[24px] border border-tn-border bg-white p-4 shadow-[0_1px_2px_rgba(16,19,26,0.05)] transition-all duration-300 hover:-translate-y-2 hover:border-tn-blue/40 hover:shadow-[0_24px_50px_-18px_rgba(5,84,251,0.28)] animate-fade-in-up sm:flex-row sm:items-center sm:p-0">
+      <div className="w-full sm:w-auto sm:shrink-0">
+        <div className="relative w-full h-[230px] overflow-hidden rounded-[20px] bg-gradient-to-br from-tn-blue to-tn-blue-deep shadow-[0_10px_22px_-8px_rgba(5,84,251,0.5)] min-[361px]:max-[413px]:h-[250px] min-[414px]:h-[265px] sm:h-[225px] sm:w-[220px]">
+          {photoSrc ? (
+            <img
+              src={photoSrc}
+              alt={item.name}
+              className="h-full w-full object-cover object-center transition-transform duration-300 group-hover:scale-105"
+              loading="lazy"
+              decoding="async"
+            />
+          ) : (
+            <div className="grid h-full w-full place-items-center font-display text-[22px] font-bold text-white">
+              {item.name?.slice(0, 2).toUpperCase() || "TN"}
+            </div>
+          )}
+          {photoSrc ? (
+            <span className="absolute bottom-1.5 left-1.5 grid h-7 w-7 place-items-center rounded-[9px] bg-white text-tn-blue shadow-sm">
+              <CategoryIcon icon={categoryIcon} className="h-4 w-4" />
+            </span>
+          ) : null}
+        </div>
+      </div>
+
+      <div className="min-w-0 flex-1 sm:py-4">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <h4 className="text-[19px] font-bold leading-snug text-tn-ink sm:text-[22px] sm:leading-normal">{item.name}</h4>
+        </div>
+
+        <div className="mt-2 flex flex-wrap items-center gap-2 text-[13.5px] font-semibold text-tn-blue-deep sm:mt-1">
+          <span>{item.categoryLabel}</span>
+          {(item.subcategoryLabels || []).map((label) => (
+            <span key={label} className="inline-flex rounded-full border border-tn-blue-tint-2 bg-tn-blue-tint px-3 py-1 font-mono text-[11.5px] font-semibold text-tn-blue-deep">
+              {label}
+            </span>
+          ))}
+        </div>
+
+        {item.description ? <p className="mt-2 max-w-[52ch] text-[13.5px] text-tn-muted">{item.description}</p> : null}
+
+        <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[12px] font-semibold text-tn-green-deep">
+          <span>✔ Verified</span>
+          <span className="text-tn-border">&middot;</span>
+          <span>🛡 Background Checked</span>
+        </div>
+
+        <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-1 border-t border-dashed border-tn-border/70 pt-3 text-[12.5px] text-tn-muted">
+          {price ? (
+            <span className="inline-flex items-center gap-1.5">
+              <span className="font-mono text-[15px] font-bold text-tn-ink">{price}</span>
+              {mrp ? <span className="font-mono text-[12.5px] text-tn-faint line-through">{mrp}</span> : null}
+            </span>
+          ) : null}
+          <span>
+            Payment: <span className="font-semibold text-tn-ink">After service completion</span>
+          </span>
+          <span className="inline-flex items-center gap-1">
+            📍 <span className="font-semibold text-tn-ink">Nearest verified vendor will be assigned</span>
+          </span>
+        </div>
+      </div>
+
+      <div className="flex shrink-0 flex-col items-stretch gap-2 sm:items-end sm:px-3">
+        <Link
+          href={bookingHref}
+          className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-gradient-to-r from-tn-blue to-tn-blue-deep px-7 py-3 text-[14.5px] font-bold text-white shadow-[0_10px_24px_-8px_rgba(5,84,251,0.5)] transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[0_16px_32px_-10px_rgba(5,84,251,0.6)] sm:w-auto"
+        >
+          Book Now
+          <ArrowRightIcon className="h-4 w-4 transition-transform duration-300 group-hover:translate-x-1" />
+        </Link>
+        <span className="text-center text-[12px] font-semibold text-tn-muted sm:text-right">⚡ Responds in ~5 min</span>
+        <span className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-tn-green-deep">
+          <ShieldCheck className="h-3.5 w-3.5" />
+          100% Secure Service
+        </span>
+      </div>
+    </div>
+  );
+}
+
+function ServicesContent() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const [services, setServices] = useState(fallbackServices);
+  const [categories, setCategories] = useState(fallbackCategories);
+  const [selectedCategory, setSelectedCategory] = useState("all");
+  const [loading, setLoading] = useState(true);
+  const [total, setTotal] = useState(fallbackServices.length);
+  const urlCategory = searchParams.get("category") || "all";
+
+  useEffect(() => {
+    setSelectedCategory(urlCategory);
+  }, [urlCategory]);
+
+  useEffect(() => {
+    let mounted = true;
+
+    async function loadData() {
+      try {
+        const [servicesResult, metaResult] = await Promise.all([apiJson("/api/v1/services"), apiJson("/api/v1/meta")]);
+
+        if (!mounted) {
+          return;
+        }
+
+        setServices(Array.isArray(servicesResult.data) ? servicesResult.data : fallbackServices);
+        setTotal(Number.isFinite(Number(servicesResult.total)) ? Number(servicesResult.total) : servicesResult.data?.length || fallbackServices.length);
+        setCategories(Array.isArray(metaResult.categories) && metaResult.categories.length > 0 ? metaResult.categories : fallbackCategories);
+      } catch (_error) {
+        if (!mounted) {
+          return;
+        }
+
+        setServices(fallbackServices);
+        setCategories(fallbackCategories);
+        setTotal(fallbackServices.length);
+      } finally {
+        if (mounted) {
+          setLoading(false);
+        }
+      }
+    }
+
+    void loadData();
+
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  const filteredServices = useMemo(() => {
+    if (selectedCategory === "all") {
+      return services;
+    }
+
+    return services.filter((service) => String(service.categoryLabel || "").trim() === selectedCategory);
+  }, [selectedCategory, services]);
+
+  const filterChips = useMemo(
+    () => [
+      { value: "all", label: "All", icon: null },
+      ...categories.map((category) => ({
+        value: category.label,
+        label: category.label,
+        icon: category.icon,
+      })),
+    ],
+    [categories]
+  );
+
+  const categoryIconMap = useMemo(() => {
+    const map = {};
+    categories.forEach((category) => {
+      map[category.label] = category.icon;
+    });
+    return map;
+  }, [categories]);
+
+  function handleCategorySelect(value) {
+    setSelectedCategory(value);
+
+    if (value === "all") {
+      router.replace("/services", { scroll: false });
+      return;
+    }
+
+    router.replace(`/services?category=${encodeURIComponent(value)}`, { scroll: false });
+  }
+
+  const filterScrollRef = useRef(null);
+  const filterDrag = useRef({ isDown: false, startX: 0, scrollLeft: 0 });
+
+  function handleFilterDragStart(event) {
+    const el = filterScrollRef.current;
+    if (!el) return;
+    filterDrag.current = { isDown: true, startX: event.pageX - el.offsetLeft, scrollLeft: el.scrollLeft };
+  }
+
+  function handleFilterDragMove(event) {
+    const el = filterScrollRef.current;
+    if (!el || !filterDrag.current.isDown) return;
+    event.preventDefault();
+    const x = event.pageX - el.offsetLeft;
+    el.scrollLeft = filterDrag.current.scrollLeft - (x - filterDrag.current.startX);
+  }
+
+  function handleFilterDragEnd() {
+    filterDrag.current.isDown = false;
+  }
+
+  return (
+    <CustomerChrome active="services" showFooter={false}>
+      <main className="pb-24">
+        <div className="relative overflow-hidden bg-gradient-to-b from-tn-blue-tint/30 via-white to-white pb-2">
+          <div className="pointer-events-none absolute -left-20 top-0 h-64 w-64 rounded-full bg-tn-blue/10 blur-[90px]" />
+          <div className="pointer-events-none absolute -right-16 top-10 h-64 w-64 rounded-full bg-tn-green/10 blur-[100px]" />
+          <div
+            className="pointer-events-none absolute inset-0 opacity-[0.05]"
+            style={{
+              backgroundImage: "radial-gradient(theme(colors.tn-border) 1.5px, transparent 1.5px)",
+              backgroundSize: "26px 26px",
+              maskImage: "radial-gradient(50rem 20rem at 30% 0%, black, transparent)",
+            }}
+          />
+
+          <div className="tn-container relative pt-7">
+            <div className="mb-3 flex items-center gap-1.5 text-[12.5px] font-semibold text-tn-muted">
+              <Link href="/" className="transition-colors hover:text-tn-blue-deep">
+                🏠 Home
+              </Link>
+              <span>/</span>
+              <span className="text-tn-blue-deep">Services</span>
+            </div>
+
+            <div className="flex flex-wrap items-end justify-between gap-6">
+              <div>
+                <h1 className="font-display text-[34px] font-bold tracking-tight text-tn-blue-deep sm:text-[40px] lg:text-[48px]">
+                  Our Services
+                </h1>
+                <p className="mt-2 max-w-[52ch] text-[15.5px] text-tn-muted">
+                  Verified home services available in your area today.
+                </p>
+              </div>
+
+              <div className="flex flex-wrap gap-2.5">
+                <span className="inline-flex items-center gap-2 rounded-full border border-tn-green-tint-2 bg-tn-green-tint px-4 py-2 font-mono text-[12.5px] font-semibold text-tn-green-deep">
+                  🧰 {total} Services Available
+                </span>
+                <span className="inline-flex items-center gap-2 rounded-full border border-tn-blue-tint-2 bg-white px-4 py-2 font-mono text-[12.5px] font-semibold text-tn-blue-deep shadow-sm">
+                  ⚡ Same Day Service
+                </span>
+              </div>
+            </div>
+
+            <p className="mt-4 text-[13px] text-tn-muted">
+              {loading ? "Loading services..." : `${filteredServices.length} of ${total} services synced from the database`}
+            </p>
+          </div>
+        </div>
+
+        <div className="tn-container pt-6">
+          <div className="relative mb-6">
+            <div className="pointer-events-none absolute inset-y-0 left-0 z-[5] w-8 bg-gradient-to-r from-tn-bg to-transparent sm:w-12" />
+            <div className="pointer-events-none absolute inset-y-0 right-0 z-[5] w-8 bg-gradient-to-l from-tn-bg to-transparent sm:w-12" />
+
+            <div
+              ref={filterScrollRef}
+              onMouseDown={handleFilterDragStart}
+              onMouseMove={handleFilterDragMove}
+              onMouseUp={handleFilterDragEnd}
+              onMouseLeave={handleFilterDragEnd}
+              className="flex flex-nowrap cursor-grab gap-3 overflow-x-auto overscroll-x-contain scroll-smooth pb-2 active:cursor-grabbing [-webkit-overflow-scrolling:touch] [touch-action:pan-x] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            >
+              {filterChips.map((item) => (
+                <button
+                  key={item.value}
+                  type="button"
+                  onClick={() => handleCategorySelect(item.value)}
+                  className={`inline-flex h-11 shrink-0 items-center gap-2 whitespace-nowrap rounded-full border px-5 font-mono text-[13px] font-semibold transition-all duration-300 hover:-translate-y-0.5 ${
+                    selectedCategory === item.value
+                      ? "border-transparent bg-gradient-to-r from-tn-blue to-tn-blue-deep text-white shadow-[0_10px_24px_-10px_rgba(5,84,251,0.5)]"
+                      : "border-tn-border bg-white text-tn-muted hover:border-tn-blue hover:text-tn-blue-deep hover:shadow-sm"
+                  }`}
+                >
+                  <CategoryIcon icon={item.icon} className="h-4 w-4" />
+                  {item.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="space-y-5">
+            {filteredServices.map((item) => (
+              <ServiceCard key={item.id} item={item} categoryIconMap={categoryIconMap} />
+            ))}
+            {!loading && filteredServices.length === 0 ? (
+              <div className="rounded-[14px] border border-dashed border-tn-border bg-tn-surface p-5 text-[13px] text-tn-muted">
+                No services found for this category.
+              </div>
+            ) : null}
+          </div>
+        </div>
+
+        <div className="tn-container mt-8 border-t border-tn-border pt-5 text-[12.5px] text-tn-muted">
+          <div className="flex flex-wrap justify-between gap-2">
+            <span>Copyright 2026 TownNeed. All rights reserved.</span>
+            <span>Our team confirms every detail with you before any work begins</span>
+          </div>
+        </div>
+      </main>
+    </CustomerChrome>
+  );
+}
+
+export default function ServicesPage() {
+  return (
+    <Suspense fallback={null}>
+      <ServicesContent />
+    </Suspense>
+  );
+}
