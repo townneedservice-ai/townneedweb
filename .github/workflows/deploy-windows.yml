@@ -17,12 +17,62 @@ jobs:
         shell: pwsh
         run: docker version
 
+      - name: Create production environment file
+        shell: pwsh
+        env:
+          FRONTEND_DOMAIN: ${{ secrets.FRONTEND_DOMAIN }}
+          BACKEND_DOMAIN: ${{ secrets.BACKEND_DOMAIN }}
+          NEXT_PUBLIC_API_BASE: ${{ secrets.NEXT_PUBLIC_API_BASE }}
+          NEXT_PUBLIC_SUPPORT_API_BASE: ${{ secrets.NEXT_PUBLIC_SUPPORT_API_BASE }}
+          NEXT_PUBLIC_SITE_URL: ${{ secrets.NEXT_PUBLIC_SITE_URL }}
+          POSTGRES_DB: ${{ secrets.POSTGRES_DB }}
+          POSTGRES_USER: ${{ secrets.POSTGRES_USER }}
+          POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          PORT: ${{ secrets.PORT }}
+          CORS_ORIGIN: ${{ secrets.CORS_ORIGIN }}
+          APP_URL: ${{ secrets.APP_URL }}
+          BACKEND_URL: ${{ secrets.BACKEND_URL }}
+          JWT_SECRET: ${{ secrets.JWT_SECRET }}
+          SUPPORT_JWT_SECRET: ${{ secrets.SUPPORT_JWT_SECRET }}
+          ADMIN_EMAIL: ${{ secrets.ADMIN_EMAIL }}
+          ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
+          ADMIN_NAME: ${{ secrets.ADMIN_NAME }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          CLOUDINARY_CLOUD_NAME: ${{ secrets.CLOUDINARY_CLOUD_NAME }}
+          CLOUDINARY_API_KEY: ${{ secrets.CLOUDINARY_API_KEY }}
+          CLOUDINARY_API_SECRET: ${{ secrets.CLOUDINARY_API_SECRET }}
+        run: |
+          @(
+            "FRONTEND_DOMAIN=$env:FRONTEND_DOMAIN"
+            "BACKEND_DOMAIN=$env:BACKEND_DOMAIN"
+            "NEXT_PUBLIC_API_BASE=$env:NEXT_PUBLIC_API_BASE"
+            "NEXT_PUBLIC_SUPPORT_API_BASE=$env:NEXT_PUBLIC_SUPPORT_API_BASE"
+            "NEXT_PUBLIC_SITE_URL=$env:NEXT_PUBLIC_SITE_URL"
+            "POSTGRES_DB=$env:POSTGRES_DB"
+            "POSTGRES_USER=$env:POSTGRES_USER"
+            "POSTGRES_PASSWORD=$env:POSTGRES_PASSWORD"
+            "DATABASE_URL=$env:DATABASE_URL"
+            "PORT=$env:PORT"
+            "CORS_ORIGIN=$env:CORS_ORIGIN"
+            "APP_URL=$env:APP_URL"
+            "BACKEND_URL=$env:BACKEND_URL"
+            "JWT_SECRET=$env:JWT_SECRET"
+            "SUPPORT_JWT_SECRET=$env:SUPPORT_JWT_SECRET"
+            "ADMIN_EMAIL=$env:ADMIN_EMAIL"
+            "ADMIN_PASSWORD=$env:ADMIN_PASSWORD"
+            "ADMIN_NAME=$env:ADMIN_NAME"
+            "TELEGRAM_BOT_TOKEN=$env:TELEGRAM_BOT_TOKEN"
+            "TELEGRAM_CHAT_ID=$env:TELEGRAM_CHAT_ID"
+            "CLOUDINARY_CLOUD_NAME=$env:CLOUDINARY_CLOUD_NAME"
+            "CLOUDINARY_API_KEY=$env:CLOUDINARY_API_KEY"
+            "CLOUDINARY_API_SECRET=$env:CLOUDINARY_API_SECRET"
+          ) | Set-Content -Path deploy/.env -Encoding utf8
+
       - name: Deploy containers
         shell: pwsh
         run: |
-          if (-not (Test-Path "deploy/.env")) {
-            throw "deploy/.env is missing on the self-hosted runner. Copy deploy/.env.example to deploy/.env and fill production values."
-          }
           docker compose --env-file deploy/.env up -d --build --remove-orphans
           docker compose --env-file deploy/.env ps
 
