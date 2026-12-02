@@ -38,9 +38,30 @@ const uploadMiddleware = multer({
   limits: { fileSize: 10 * 1024 * 1024 },
 });
 
+const configuredCorsOrigins = String(process.env.CORS_ORIGIN || "")
+  .split(",")
+  .map((item) => item.trim())
+  .filter(Boolean);
+
+const allowedCorsOrigins = new Set([
+  ...configuredCorsOrigins,
+  "http://localhost",
+  "https://localhost",
+  "http://127.0.0.1",
+  "https://127.0.0.1",
+]);
+
 app.use(
   cors({
-    origin: process.env.CORS_ORIGIN ? process.env.CORS_ORIGIN.split(",").map((item) => item.trim()) : true,
+    origin: (origin, callback) => {
+      if (!origin || allowedCorsOrigins.has(origin)) {
+        callback(null, true);
+        return;
+      }
+
+      callback(null, false);
+    },
+    credentials: true,
   })
 );
 app.use(express.json());
