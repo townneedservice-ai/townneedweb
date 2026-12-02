@@ -15,7 +15,10 @@ jobs:
 
       - name: Verify Docker
         shell: powershell
-        run: docker version
+        run: |
+          $ErrorActionPreference = "Stop"
+          docker version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Create production environment file
         shell: powershell
@@ -67,10 +70,15 @@ jobs:
       - name: Deploy containers
         shell: powershell
         run: |
+          $ErrorActionPreference = "Stop"
           docker compose --env-file deploy/.env up -d --build --remove-orphans
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           docker compose --env-file deploy/.env ps
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Show failed container logs
         if: failure()
         shell: powershell
-        run: docker compose --env-file deploy/.env logs --tail=100
+        run: |
+          docker compose --env-file deploy/.env ps -a
+          docker compose --env-file deploy/.env logs --tail=100
