@@ -1,10 +1,14 @@
 import { ADMIN_AUTH_STORAGE_KEY, CUSTOMER_AUTH_STORAGE_KEY, readStoredAuthToken } from "@/lib/session";
 
 export function getApiBase() {
-  const apiBase = process.env.NEXT_PUBLIC_API_BASE?.trim();
+  let apiBase = process.env.NEXT_PUBLIC_API_BASE?.trim();
 
   if (!apiBase) {
     throw new Error("NEXT_PUBLIC_API_BASE is not configured in .env");
+  }
+
+  if (typeof window !== "undefined" && window.location.protocol === "https:" && apiBase.startsWith("http://")) {
+    apiBase = `https://${apiBase.slice("http://".length)}`;
   }
 
   return apiBase.replace(/\/+$/, "");

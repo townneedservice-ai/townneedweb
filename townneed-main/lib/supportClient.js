@@ -7,10 +7,14 @@ const GUEST_STORAGE_KEY = "townneed-support-guest";
 const ADMIN_SUPPORT_STORAGE_KEY = "townneed-support-admin";
 
 export function getSupportApiBase() {
-  const apiBase = process.env.NEXT_PUBLIC_SUPPORT_API_BASE?.trim();
+  let apiBase = process.env.NEXT_PUBLIC_SUPPORT_API_BASE?.trim();
 
   if (!apiBase) {
     throw new Error("NEXT_PUBLIC_SUPPORT_API_BASE is not configured in .env");
+  }
+
+  if (typeof window !== "undefined" && window.location.protocol === "https:" && apiBase.startsWith("http://")) {
+    apiBase = `https://${apiBase.slice("http://".length)}`;
   }
 
   return apiBase.replace(/\/+$/, "");
