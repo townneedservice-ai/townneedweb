@@ -40,9 +40,6 @@ jobs:
           ADMIN_NAME: ${{ secrets.ADMIN_NAME }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          CLOUDINARY_CLOUD_NAME: ${{ secrets.CLOUDINARY_CLOUD_NAME }}
-          CLOUDINARY_API_KEY: ${{ secrets.CLOUDINARY_API_KEY }}
-          CLOUDINARY_API_SECRET: ${{ secrets.CLOUDINARY_API_SECRET }}
         run: |
           @(
             "FRONTEND_DOMAIN=$env:FRONTEND_DOMAIN"
@@ -65,9 +62,6 @@ jobs:
             "ADMIN_NAME=$env:ADMIN_NAME"
             "TELEGRAM_BOT_TOKEN=$env:TELEGRAM_BOT_TOKEN"
             "TELEGRAM_CHAT_ID=$env:TELEGRAM_CHAT_ID"
-            "CLOUDINARY_CLOUD_NAME=$env:CLOUDINARY_CLOUD_NAME"
-            "CLOUDINARY_API_KEY=$env:CLOUDINARY_API_KEY"
-            "CLOUDINARY_API_SECRET=$env:CLOUDINARY_API_SECRET"
           ) | Set-Content -Path deploy/.env -Encoding utf8
 
       - name: Deploy containers
