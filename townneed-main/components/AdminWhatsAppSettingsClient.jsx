@@ -1,5 +1,7 @@
 "use client";
 
+import { AdminServiceCities } from "@/components/AdminServiceCities";
+
 import { useEffect, useRef, useState } from "react";
 import { AdminShell } from "@/components/AdminShell";
 import { ensureAdminAuth, supportFetch } from "@/lib/supportClient";
@@ -262,6 +264,8 @@ export function AdminWhatsAppSettingsClient() {
           {toast}
         </div>
       ) : null}
+
+      <AdminServiceCities />
 
       <div className="mb-6">
         <div className="text-[12px] font-semibold uppercase tracking-[0.08em] text-tn-green-deep">Settings</div>

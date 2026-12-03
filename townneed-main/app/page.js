@@ -1,11 +1,14 @@
 import Link from "next/link";
+import { cookies } from "next/headers";
+import { ServiceCitySelect } from "@/components/ServiceCitySelect";
+import { SERVICE_CITY_COOKIE } from "@/lib/service-city";
 import { CustomerChrome } from "@/components/CustomerChrome";
 import { categories as fallbackCategories, categoryImages, serviceProviders as fallbackVendors, trustPoints } from "@/lib/site-data";
 import { apiJson } from "@/lib/api";
 
 export const metadata = {
   title: "TownNeed - Trusted local services, booked in minutes",
-  description: "Book verified plumbers, electricians, cleaners, and AC technicians in Singapore Township, Indore. Same-day dispatch, background-checked professionals, pay only after the job is done.",
+  description: "Book verified plumbers, electricians, cleaners, and AC technicians in your city. Same-day dispatch, background-checked professionals, pay only after the job is done.",
   alternates: {
     canonical: "/",
   },
@@ -291,7 +294,18 @@ export default async function HomePage() {
   let categories = fallbackCategories;
   let vendorCount = fallbackVendors.length;
 
-  const [metaResult, vendorsResult] = await Promise.allSettled([apiJson("/api/v1/meta"), apiJson("/api/v1/vendors")]);
+  const savedCity = (await cookies()).get(SERVICE_CITY_COOKIE)?.value || "";
+  const [metaResult, vendorsResult, citiesResult, servicesResult] = await Promise.allSettled([
+    apiJson("/api/v1/meta"),
+    apiJson("/api/v1/vendors"),
+    apiJson("/api/v1/cities"),
+    savedCity ? apiJson(`/api/v1/services?city=${encodeURIComponent(savedCity)}`) : null,
+  ]);
+  const cities = citiesResult.status === "fulfilled" ? citiesResult.value.data : [];
+  const city = cities.find((name) => name.toLowerCase() === savedCity.toLowerCase()) || "";
+  const serviceLabels = new Set(
+    servicesResult.status === "fulfilled" ? (servicesResult.value?.data || []).map((service) => service.categoryLabel) : []
+  );
 
   if (metaResult.status === "fulfilled") {
     categories = metaResult.value.categories || fallbackCategories;
@@ -305,9 +319,9 @@ export default async function HomePage() {
     vendorCount = fallbackVendors.length;
   }
 
-  const featuredCategories = FEATURED_HOME_CATEGORY_LABELS.map((label) => categories.find((item) => item.label === label)).filter(
-    Boolean
-  );
+  const featuredCategories = categories
+    .filter((item) => city && serviceLabels.has(item.label))
+    .sort((a, b) => Number(FEATURED_HOME_CATEGORY_LABELS.includes(b.label)) - Number(FEATURED_HOME_CATEGORY_LABELS.includes(a.label)));
 
   return (
     <CustomerChrome active="home">
@@ -339,8 +353,10 @@ export default async function HomePage() {
                 Plumbers, electricians, cleaners and more &mdash; verified locally, assigned by our team, and at your door the same day.
               </p>
 
+              <ServiceCitySelect cities={cities} city={city} error={citiesResult.status === "rejected" ? "Could not load service cities." : ""} />
+
               <div className="flex flex-wrap gap-2.5 animate-fade-in-up delay-300">
-                {["Plumbing", "Electrical", "Home cleaning", "AC repair & service"].map((item) => (
+                {featuredCategories.slice(0, 4).map(({ label: item }) => (
                   <Link
                     key={item}
                     href={`/services?category=${encodeURIComponent(item)}`}
@@ -467,6 +483,11 @@ export default async function HomePage() {
             </div>
 
             <div className="grid gap-[22px] sm:grid-cols-2 xl:grid-cols-3">
+              {featuredCategories.length === 0 ? (
+                <p className="text-sm text-tn-muted">
+                  {city ? `No services are available in ${city} yet.` : "Select your city to see available services."}
+                </p>
+              ) : null}
               {featuredCategories.map((item, idx) => {
                 const tag = idx === 0 ? "🔥 Popular" : idx === 2 ? "⭐ Best Seller" : idx === 3 ? "⚡ Fast Service" : null;
                 const imageSrc = item.image || categoryImages[item.label];

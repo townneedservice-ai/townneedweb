@@ -225,6 +225,7 @@ function toBoardCard(booking) {
     id: booking.reference || booking.bookingId || String(booking.id),
     service: booking.service,
     customer: booking.customerName,
+    city: booking.city || null,
     zone: booking.locality,
     address: booking.address || null,
     urgency: booking.urgency === "urgent" ? "Urgent" : "Normal",
@@ -295,6 +296,7 @@ function DetailsModal({ card, loading, error, whatsappOpened, markingWhatsapp, o
             ["Location", card.address ? `${card.address}, ${card.zone}` : card.zone],
             ["Booking Date & Time", card.time],
             ...details.map((item) => [item.label, item.value]),
+            ["Service city", card.city || "-"],
             ["Assigned Vendor", card.vendor || "Pending assignment"],
             ...(hasFullDetails && card.vendorDetail ? [["Vendor Mobile", card.vendorDetail.mobileNumber || "Not added"]] : []),
             ...(hasFullDetails && card.vendorDetail ? [["Vendor WhatsApp", card.vendorDetail.whatsappNumber || "Not added"]] : []),
@@ -630,6 +632,7 @@ export function AdminBookingsClient({
   const [bookingLabel, setBookingLabel] = useState("Booking");
   const [bookingRef, setBookingRef] = useState(null);
   const [bookingCategory, setBookingCategory] = useState("");
+  const [bookingCity, setBookingCity] = useState("");
   const [allVendors, setAllVendors] = useState([]);
   const [vendorRefreshKey, setVendorRefreshKey] = useState(0);
   const [selectedVendorId, setSelectedVendorId] = useState("");
@@ -819,8 +822,11 @@ export function AdminBookingsClient({
   // relation is exposed), so matching is done by normalized label - vendors whose
   // category or any subcategory matches the booking's category.
   const vendors = useMemo(
-    () => sortVendorsForAssignment(allVendors.filter((vendor) => vendorMatchesCategory(vendor, bookingCategory))),
-    [allVendors, bookingCategory]
+    () => sortVendorsForAssignment(allVendors.filter((vendor) =>
+      vendorMatchesCategory(vendor, bookingCategory) &&
+      (!bookingCity || vendor.city?.toLowerCase() === bookingCity.toLowerCase())
+    )),
+    [allVendors, bookingCategory, bookingCity]
   );
 
   useEffect(() => {
@@ -874,6 +880,7 @@ export function AdminBookingsClient({
     setBookingLabel(`${card.id} - ${card.service} - ${card.customer}`);
     setBookingRef(card.id);
     setBookingCategory(card.service || "");
+    setBookingCity(card.city || "");
     setSelectedVendorId("");
     setAssignError("");
     setAllVendors([]);

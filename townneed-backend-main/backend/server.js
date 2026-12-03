@@ -1,7 +1,7 @@
 const { createServer } = require("http");
 const { Server } = require("socket.io");
-const app = require("./app");
 const { prisma } = require("./prisma");
+const app = require("./app");
 const { ensureCategoryTreeSchema, ensureVendorSchema, seedDatabase } = require("./data");
 const { ensureCustomerAuthSchema, normalizeExistingBookingStatuses, verifyJwt } = require("./auth");
 const support = require("./support");
@@ -28,6 +28,19 @@ async function start() {
   await ensureCategoryTreeSchema(prisma);
   await ensureVendorSchema(prisma);
   await seedDatabase(prisma);
+
+  const configuredVendors = await prisma.vendor.findMany({
+    where: { city: { not: null } },
+    select: { city: true },
+    distinct: ["city"],
+    orderBy: { city: "asc" },
+  });
+  if (configuredVendors.length) {
+    await prisma.city.createMany({
+      data: configuredVendors.map(({ city }) => ({ key: city.toLowerCase(), name: city })),
+      skipDuplicates: true,
+    });
+  }
 
   const httpServer = createServer(app);
 

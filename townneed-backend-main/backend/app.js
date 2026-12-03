@@ -816,6 +816,12 @@ function parseVendorInput(body = {}, { partial = false } = {}) {
     data.address = null;
   }
 
+  if ("city" in input) {
+    const city = readCity(input.city);
+    if (city.length > 80) throw createInputError("City must be 80 characters or fewer");
+    data.city = city || null;
+  }
+
   if ("serviceArea" in input) {
     data.serviceArea = readString("serviceArea") || null;
   } else if (!partial) {
@@ -1008,6 +1014,10 @@ async function assignVendorToBooking(prisma, bookingId, vendorId, assignedBy) {
     };
   }
 
+  if (booking.city && vendor.city?.toLowerCase() !== booking.city.toLowerCase()) {
+    return { error: { status: 409, message: "This vendor does not serve the booking city" } };
+  }
+
   const previousVendorId = parsePositiveInteger(booking.vendorId);
   const previousVendorName = booking.vendorName || null;
 
@@ -1090,7 +1100,7 @@ async function buildDashboardPayload(prisma) {
   };
 }
 
-app.get("/health", (_req, res) => {
+app.get(["/", "/health"], (_req, res) => {
   res.json({
     ok: true,
     service: "townneed-backend",
@@ -1426,6 +1436,8 @@ app.post("/api/v1/bookings", async (req, res, next) => {
     const {
       service,
       serviceName = "",
+      serviceId,
+      city,
       customerName,
       address,
       locality,
@@ -1449,6 +1461,28 @@ app.post("/api/v1/bookings", async (req, res, next) => {
     }
 
     const prisma = req.app.locals.prisma;
+    const requestedCity = readCity(city);
+    if (!requestedCity) return res.status(400).json({ error: "Select a service city" });
+
+    const requestedServiceId = parsePositiveInteger(serviceId);
+    if (serviceId != null && !requestedServiceId) {
+      return res.status(400).json({ error: "Invalid service" });
+    }
+    const vendors = await findCityVendors(prisma, requestedCity);
+    const selectedService = await prisma.service.findFirst({
+      where: {
+        status: "active",
+        vendorId: { in: vendors.map(({ id }) => id) },
+        categoryLabel: { equals: String(service).trim(), mode: "insensitive" },
+        ...(requestedServiceId ? { id: requestedServiceId } : {}),
+        ...(serviceName ? { name: { equals: String(serviceName).trim(), mode: "insensitive" } } : {}),
+      },
+    });
+    if (!selectedService) {
+      return res.status(409).json({ error: "This service is unavailable in the selected city" });
+    }
+    const bookingCity = vendors.find(({ id }) => id === selectedService.vendorId).city;
+
     const existingBookings = await prisma.booking.findMany({
       select: { bookingId: true, reference: true },
       orderBy: { createdAt: "desc" },
@@ -1471,8 +1505,9 @@ app.post("/api/v1/bookings", async (req, res, next) => {
       data: {
         bookingId: `BK-${next}`,
         reference: `#TN-${next}`,
-        service,
-        serviceName: serviceName ? String(serviceName).trim() || null : null,
+        service: selectedService.categoryLabel,
+        serviceName: selectedService.name,
+        city: bookingCity,
         customerName,
         address,
         locality,
@@ -1695,6 +1730,7 @@ app.post("/api/v1/admin/vendors", async (req, res, next) => {
 
     const prisma = req.app.locals.prisma;
     const data = parseVendorInput(req.body || {});
+    data.city = await getConfiguredCity(prisma, data.city);
     data.subcategories = await validateVendorSubcategories(prisma, data.category, data.subcategories);
     const nameExists = await prisma.vendor.findFirst({
       where: {
@@ -1751,6 +1787,9 @@ app.patch("/api/v1/admin/vendors/:id", async (req, res, next) => {
     }
 
     const updateData = parseVendorInput(req.body || {}, { partial: true });
+    if ("city" in updateData) {
+      updateData.city = await getConfiguredCity(prisma, updateData.city);
+    }
 
     if (Object.prototype.hasOwnProperty.call(updateData, "subcategories") || Object.prototype.hasOwnProperty.call(updateData, "category")) {
       const categoryLabel = Object.prototype.hasOwnProperty.call(updateData, "category") ? updateData.category : vendor.category;
@@ -1989,11 +2028,67 @@ async function findDuplicateService(prisma, { vendorId, categoryId, name, exclud
   });
 }
 
+function readCity(value) {
+  return typeof value === "string" ? value.trim().replace(/\s+/g, " ") : "";
+}
+
+function findCityVendors(prisma, city) {
+  return prisma.vendor.findMany({
+    where: { city: { equals: city, mode: "insensitive" } },
+    select: { id: true, city: true },
+  });
+}
+
+async function getConfiguredCity(prisma, name) {
+  if (!name) throw createInputError("Select a service city");
+  const city = await prisma.city.findUnique({ where: { key: name.toLowerCase() } });
+  if (!city) throw createInputError("Select a city from Admin Settings");
+  return city.name;
+}
+
+app.get("/api/v1/cities", async (req, res, next) => {
+  try {
+    const cities = await req.app.locals.prisma.city.findMany({
+      select: { name: true },
+      orderBy: { key: "asc" },
+    });
+    res.json({ data: cities.map(({ name }) => name) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post("/api/v1/admin/cities", async (req, res, next) => {
+  try {
+    if (!await requireAdminSession(req, res)) return;
+
+    const name = readCity(req.body?.name);
+    if (!name || name.length > 80) {
+      return res.status(400).json({ error: "Enter a city name of up to 80 characters" });
+    }
+
+    const result = await req.app.locals.prisma.city.createMany({
+      data: { key: name.toLowerCase(), name },
+      skipDuplicates: true,
+    });
+    if (!result.count) return res.status(409).json({ error: "This city already exists" });
+    return res.status(201).json({ data: name });
+  } catch (error) {
+    next(error);
+  }
+});
+
 app.get("/api/v1/services", async (req, res, next) => {
   try {
     const prisma = req.app.locals.prisma;
-    const { category, subcategory, q, search } = req.query;
+    const { category, subcategory, q, search, city } = req.query;
     const where = { status: "active" };
+    if (city !== undefined) {
+      const selectedCity = readCity(city);
+      if (!selectedCity) return res.status(400).json({ error: "Select a service city" });
+      const vendors = await findCityVendors(prisma, selectedCity);
+      where.vendorId = { in: vendors.map(({ id }) => id) };
+    }
     if (category) where.categoryLabel = { equals: String(category), mode: "insensitive" };
 
     const services = await prisma.service.findMany({
@@ -2054,7 +2149,17 @@ app.get("/api/v1/admin/services", async (req, res, next) => {
       orderBy: { createdAt: "desc" },
     });
 
-    res.json({ data: services.map((service) => normalizeServiceRecord(service, req)) });
+    const vendors = await prisma.vendor.findMany({
+      where: { id: { in: [...new Set(services.map(({ vendorId }) => vendorId))] } },
+      select: { id: true, city: true },
+    });
+    const cityByVendor = new Map(vendors.map(({ id, city }) => [id, city]));
+    res.json({
+      data: services.map((service) => ({
+        ...normalizeServiceRecord(service, req),
+        city: cityByVendor.get(service.vendorId) || null,
+      })),
+    });
   } catch (error) {
     next(error);
   }
@@ -2091,6 +2196,9 @@ app.post("/api/v1/admin/services", async (req, res, next) => {
     const vendor = await prisma.vendor.findUnique({ where: { id: data.vendorId } });
     if (!vendor) {
       return res.status(400).json({ error: "vendorId must be a valid vendor id" });
+    }
+    if (!vendor.city) {
+      return res.status(400).json({ error: "Assign a service city to this vendor first" });
     }
     if (!data.vendorName) {
       data.vendorName = vendor.name;
@@ -2130,6 +2238,9 @@ app.patch("/api/v1/admin/services/:id", async (req, res, next) => {
       const vendor = await prisma.vendor.findUnique({ where: { id: updateData.vendorId } });
       if (!vendor) {
         return res.status(400).json({ error: "vendorId must be a valid vendor id" });
+      }
+      if (!vendor.city && vendor.id !== service.vendorId) {
+        return res.status(400).json({ error: "Assign a service city to this vendor first" });
       }
       if (!Object.prototype.hasOwnProperty.call(updateData, "vendorName")) {
         updateData.vendorName = vendor.name;

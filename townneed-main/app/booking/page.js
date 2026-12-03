@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { CustomerChrome } from "@/components/CustomerChrome";
 import { BookingFlow } from "@/components/BookingFlow";
 
@@ -22,6 +23,8 @@ export default async function BookingPage({ searchParams }) {
   const vendorName = typeof params?.vendor === "string" ? params.vendor : "";
   const category = typeof params?.service === "string" ? params.service : "";
   const serviceName = typeof params?.serviceName === "string" ? params.serviceName : "";
+  const city = typeof params?.city === "string" ? params.city : "";
+  const serviceId = typeof params?.serviceId === "string" ? params.serviceId : "";
   const headerLabel = vendorName ? `Booking - ${vendorName}` : serviceName ? `Booking - ${serviceName}` : category ? `Booking - ${category}` : "Booking";
 
   return (
@@ -32,7 +35,13 @@ export default async function BookingPage({ searchParams }) {
             <div className="text-[13px] font-semibold text-tn-faint">{headerLabel}</div>
           </div>
         </div>
-        <BookingFlow vendorName={vendorName} serviceName={category} bookedServiceName={serviceName} />
+        {city && serviceId ? (
+          <BookingFlow vendorName={vendorName} serviceName={category} bookedServiceName={serviceName} city={city} serviceId={serviceId} />
+        ) : (
+          <div className="tn-container py-10">
+            <Link href="/services" className="font-semibold text-tn-blue-deep">Select a city and service to book</Link>
+          </div>
+        )}
       </main>
     </CustomerChrome>
   );

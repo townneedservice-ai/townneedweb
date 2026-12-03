@@ -18,6 +18,7 @@ const EMPTY_SERVICE_FORM = {
   subcategoryLabels: [],
   vendorId: "",
   vendorName: "",
+  vendorCity: "",
   name: "",
   description: "",
   image: "",
@@ -173,6 +174,7 @@ function ServiceModal({ open, editingService, onClose, onSaved }) {
         subcategoryLabels: Array.isArray(editingService.subcategoryLabels) ? editingService.subcategoryLabels : [],
         vendorId: editingService.vendorId != null ? String(editingService.vendorId) : "",
         vendorName: editingService.vendorName || "",
+        vendorCity: editingService.city || "",
         name: editingService.name || "",
         description: editingService.description || "",
         image: editingService.image || "",
@@ -209,6 +211,7 @@ function ServiceModal({ open, editingService, onClose, onSaved }) {
       subcategoryLabels: [],
       vendorId: "",
       vendorName: "",
+      vendorCity: "",
     }));
   };
 
@@ -218,11 +221,12 @@ function ServiceModal({ open, editingService, onClose, onSaved }) {
       subcategoryLabels: nextLabels,
       vendorId: "",
       vendorName: "",
+      vendorCity: "",
     }));
   };
 
   const handleVendorSelect = (vendor) => {
-    setForm((current) => ({ ...current, vendorId: String(vendor.id), vendorName: vendor.name }));
+    setForm((current) => ({ ...current, vendorId: String(vendor.id), vendorName: vendor.name, vendorCity: vendor.city || "" }));
   };
 
   const handleImageSelect = (file) => {
@@ -267,6 +271,10 @@ function ServiceModal({ open, editingService, onClose, onSaved }) {
     }
     if (!form.vendorId) {
       setActionError("Please select a vendor for this service.");
+      return;
+    }
+    if (!form.vendorCity && String(editingService?.vendorId) !== form.vendorId) {
+      setActionError("Assign a service city to this vendor first.");
       return;
     }
     if (form.price.trim() !== "" && Number(form.price) < 0) {
@@ -388,6 +396,17 @@ function ServiceModal({ open, editingService, onClose, onSaved }) {
             <div className="mt-2 text-[12px] text-tn-muted">Only existing vendors in this category can be selected.</div>
           </div>
 
+          <div>
+            <label htmlFor="service-city" className="mb-2 block text-[13px] font-semibold text-tn-ink">Service city</label>
+            <input
+              id="service-city"
+              value={form.vendorCity}
+              placeholder={form.vendorId ? "Vendor city unassigned" : "Select a vendor to see the city"}
+              readOnly
+              className="w-full rounded-[12px] border border-tn-border bg-tn-surface px-4 py-3 text-[14px] text-tn-ink"
+            />
+          </div>
+
           <div className="flex gap-4">
             <ImageUploadBox
               label="Service image"
@@ -484,7 +503,7 @@ function ServiceModal({ open, editingService, onClose, onSaved }) {
         onSaved={({ vendor } = {}) => {
           setVendorModalOpen(false);
           if (vendor?.id) {
-            setForm((current) => ({ ...current, vendorId: String(vendor.id), vendorName: vendor.name }));
+            setForm((current) => ({ ...current, vendorId: String(vendor.id), vendorName: vendor.name, vendorCity: vendor.city || "" }));
           }
         }}
       />
@@ -524,7 +543,7 @@ export function AdminServicesClient() {
     return services.filter((service) => {
       const matchesQuery =
         !normalizedQuery ||
-        [service.name, service.vendorName, service.categoryLabel, ...(service.subcategoryLabels || [])]
+        [service.name, service.vendorName, service.categoryLabel, service.city, ...(service.subcategoryLabels || [])]
           .filter(Boolean)
           .some((value) => String(value).toLowerCase().includes(normalizedQuery));
       const matchesStatus = statusFilter === "all" || service.status === statusFilter;
@@ -651,6 +670,7 @@ export function AdminServicesClient() {
                   <td className="px-4 py-3.5 text-[13.5px]">
                     <Link href={`/admin/vendors/${service.vendorId}`} className="font-semibold text-tn-blue-deep hover:underline">
                       {service.vendorName || `Vendor #${service.vendorId}`}
+                      <div className="text-xs text-tn-muted">{service.city || "City unassigned"}</div>
                     </Link>
                   </td>
                   <td className="px-4 py-3.5 text-[13.5px]">

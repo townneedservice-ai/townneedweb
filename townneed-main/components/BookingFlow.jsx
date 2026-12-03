@@ -124,13 +124,21 @@ function resolveCategoryKey(serviceName) {
 }
 
 function CategoryField({ field, value, error, onChange, onBlur }) {
+  const id = `booking-${field.key}`;
+  const fieldProps = {
+    id,
+    "aria-required": true,
+    "aria-invalid": Boolean(error),
+    "aria-describedby": error ? `${id}-error` : undefined,
+  };
+
   return (
     <div>
-      <label className="mb-2 block text-[13px] font-semibold text-tn-ink">
+      <label htmlFor={id} className="mb-2 block text-[13px] font-semibold text-tn-ink">
         {field.label} <span className="text-[#EF4444]">*</span>
       </label>
       {field.type === "select" ? (
-        <select value={value} onChange={(event) => onChange(event.target.value)} onBlur={onBlur} className="tn-input">
+        <select {...fieldProps} value={value} onChange={(event) => onChange(event.target.value)} onBlur={onBlur} className="tn-input">
           <option value="" disabled>
             {field.placeholder}
           </option>
@@ -142,6 +150,7 @@ function CategoryField({ field, value, error, onChange, onBlur }) {
         </select>
       ) : field.type === "textarea" ? (
         <textarea
+          {...fieldProps}
           rows={3}
           value={value}
           onChange={(event) => onChange(event.target.value)}
@@ -151,6 +160,7 @@ function CategoryField({ field, value, error, onChange, onBlur }) {
         />
       ) : (
         <input
+          {...fieldProps}
           value={value}
           onChange={(event) => onChange(event.target.value)}
           onBlur={onBlur}
@@ -158,7 +168,7 @@ function CategoryField({ field, value, error, onChange, onBlur }) {
           className="tn-input"
         />
       )}
-      {error ? <p className="mt-1.5 text-[12.5px] text-[#EF4444]">{error}</p> : null}
+      {error ? <p id={`${id}-error`} className="mt-1.5 text-[12.5px] text-[#EF4444]">{error}</p> : null}
     </div>
   );
 }
@@ -215,7 +225,7 @@ function TrustIcon({ index }) {
   );
 }
 
-export function BookingFlow({ vendorName = "", serviceName = "", bookedServiceName = "" }) {
+export function BookingFlow({ vendorName = "", serviceName = "", bookedServiceName = "", city, serviceId }) {
   const router = useRouter();
   const serviceLabel = bookedServiceName || serviceName || "Home service visit";
   const vendorLabel = vendorName || "To be assigned";
@@ -255,8 +265,6 @@ export function BookingFlow({ vendorName = "", serviceName = "", bookedServiceNa
     return errors;
   }, [categoryFieldDefs, categoryFieldValues, categoryTouched]);
 
-  const isCategoryFieldsValid = categoryFieldDefs.every((field) => (categoryFieldValues[field.key] || "").trim());
-
   const issuePlaceholder = useMemo(() => {
     for (const field of categoryFieldDefs) {
       const matched = matchServicePlaceholder(categoryFieldValues[field.key]);
@@ -275,16 +283,22 @@ export function BookingFlow({ vendorName = "", serviceName = "", bookedServiceNa
         ? "Please enter a valid 10-digit mobile number."
         : ""
     : "";
-  const isStep0Valid = Boolean(
-    address.trim() && customerName.trim() && locality.trim() && contactNumber.length === 10 && isCategoryFieldsValid
-  );
+  const handleContinue = (event) => {
+    event.preventDefault();
+    const firstInvalidField = [
+      ["address", address.trim()],
+      ["customerName", customerName.trim()],
+      ["locality", locality.trim()],
+      ["contactNumber", contactNumber.length === 10],
+      ...categoryFieldDefs.map(({ key }) => [key, categoryFieldValues[key]?.trim()]),
+    ].find(([, valid]) => !valid);
 
-  const handleContinue = () => {
-    if (!isStep0Valid) {
+    if (firstInvalidField) {
       setTouched({ address: true, customerName: true, locality: true, contactNumber: true });
       setCategoryTouched(
-        categoryFieldDefs.reduce((acc, field) => ({ ...acc, [field.key]: true }), {})
+        Object.fromEntries(categoryFieldDefs.map(({ key }) => [key, true]))
       );
+      document.getElementById(`booking-${firstInvalidField[0]}`)?.focus();
       return;
     }
     setStep(1);
@@ -383,6 +397,8 @@ export function BookingFlow({ vendorName = "", serviceName = "", bookedServiceNa
         body: JSON.stringify({
           service: serviceName || serviceLabel,
           serviceName: bookedServiceName || undefined,
+          city,
+          serviceId,
           customerName,
           address,
           locality,
@@ -422,60 +438,77 @@ export function BookingFlow({ vendorName = "", serviceName = "", bookedServiceNa
  
   return (
     <div className="mx-auto max-w-[760px] px-5 pb-24 pt-12">
+      <p className="mb-4 text-sm font-semibold text-tn-ink">Service city: {city}</p>
       <Stepper activeStep={step} />
  
       {step === 0 ? (
-        <div className="rounded-[24px] border border-tn-border bg-white p-7 shadow-soft">
+        <form onSubmit={handleContinue} className="rounded-[24px] border border-tn-border bg-white p-7 shadow-soft">
           <h3 className="mb-6 text-[20px] font-bold text-tn-blue-deep tracking-tight">Where should we send help?</h3>
  
           <div className="space-y-4">
             <div>
-              <label className="mb-2 block text-[13px] font-semibold text-tn-ink">
+              <label htmlFor="booking-address" className="mb-2 block text-[13px] font-semibold text-tn-ink">
                 Service address <span className="text-[#EF4444]">*</span>
               </label>
               <input
+                id="booking-address"
+                aria-required="true"
+                aria-invalid={Boolean(addressError)}
+                aria-describedby={addressError ? "booking-address-error" : undefined}
                 value={address}
                 onChange={(event) => setAddress(event.target.value)}
                 onBlur={() => setTouched((current) => ({ ...current, address: true }))}
                 placeholder="House / Flat no., Street, Area"
                 className="tn-input"
               />
-              {addressError ? <p className="mt-1.5 text-[12.5px] text-[#EF4444]">{addressError}</p> : null}
+              {addressError ? <p id="booking-address-error" className="mt-1.5 text-[12.5px] text-[#EF4444]">{addressError}</p> : null}
             </div>
 
             <div>
-              <label className="mb-2 block text-[13px] font-semibold text-tn-ink">
+              <label htmlFor="booking-customerName" className="mb-2 block text-[13px] font-semibold text-tn-ink">
                 Full Name <span className="text-[#EF4444]">*</span>
               </label>
               <input
+                id="booking-customerName"
+                aria-required="true"
+                aria-invalid={Boolean(customerNameError)}
+                aria-describedby={customerNameError ? "booking-customerName-error" : undefined}
                 value={customerName}
                 onChange={(event) => setCustomerName(event.target.value)}
                 onBlur={() => setTouched((current) => ({ ...current, customerName: true }))}
                 placeholder="Your full name"
                 className="tn-input"
               />
-              {customerNameError ? <p className="mt-1.5 text-[12.5px] text-[#EF4444]">{customerNameError}</p> : null}
+              {customerNameError ? <p id="booking-customerName-error" className="mt-1.5 text-[12.5px] text-[#EF4444]">{customerNameError}</p> : null}
             </div>
 
             <div>
-              <label className="mb-2 block text-[13px] font-semibold text-tn-ink">
+              <label htmlFor="booking-locality" className="mb-2 block text-[13px] font-semibold text-tn-ink">
                 Locality <span className="text-[#EF4444]">*</span>
               </label>
               <input
+                id="booking-locality"
+                aria-required="true"
+                aria-invalid={Boolean(localityError)}
+                aria-describedby={localityError ? "booking-locality-error" : undefined}
                 value={locality}
                 onChange={(event) => setLocality(event.target.value)}
                 onBlur={() => setTouched((current) => ({ ...current, locality: true }))}
                 placeholder="e.g. Gachibowli, Hyderabad"
                 className="tn-input"
               />
-              {localityError ? <p className="mt-1.5 text-[12.5px] text-[#EF4444]">{localityError}</p> : null}
+              {localityError ? <p id="booking-locality-error" className="mt-1.5 text-[12.5px] text-[#EF4444]">{localityError}</p> : null}
             </div>
 
             <div>
-              <label className="mb-2 block text-[13px] font-semibold text-tn-ink">
+              <label htmlFor="booking-contactNumber" className="mb-2 block text-[13px] font-semibold text-tn-ink">
                 Contact number <span className="text-[#EF4444]">*</span>
               </label>
               <input
+                id="booking-contactNumber"
+                aria-required="true"
+                aria-invalid={Boolean(contactNumberError)}
+                aria-describedby={contactNumberError ? "booking-contactNumber-error" : undefined}
                 value={contactNumber}
                 onChange={(event) => setContactNumber(event.target.value.replace(/\D/g, "").slice(0, 10))}
                 onBlur={() => setTouched((current) => ({ ...current, contactNumber: true }))}
@@ -485,7 +518,7 @@ export function BookingFlow({ vendorName = "", serviceName = "", bookedServiceNa
                 placeholder="98xxxxxx21"
                 className="tn-input"
               />
-              {contactNumberError ? <p className="mt-1.5 text-[12.5px] text-[#EF4444]">{contactNumberError}</p> : null}
+              {contactNumberError ? <p id="booking-contactNumber-error" className="mt-1.5 text-[12.5px] text-[#EF4444]">{contactNumberError}</p> : null}
             </div>
 
             {categoryFieldDefs.map((field) => (
@@ -511,15 +544,10 @@ export function BookingFlow({ vendorName = "", serviceName = "", bookedServiceNa
             </div>
           </div>
  
-          <button
-            type="button"
-            onClick={handleContinue}
-            disabled={!isStep0Valid}
-            className="tn-btn tn-btn-primary w-full mt-6 disabled:cursor-not-allowed disabled:border-[#D1D5DB] disabled:bg-[#D1D5DB] disabled:text-white disabled:shadow-none disabled:hover:translate-y-0 disabled:hover:bg-[#D1D5DB] disabled:hover:shadow-none"
-          >
+          <button type="submit" className="tn-btn tn-btn-primary mt-6 w-full">
             Continue to schedule
           </button>
-        </div>
+        </form>
       ) : null}
  
       {step === 1 ? (

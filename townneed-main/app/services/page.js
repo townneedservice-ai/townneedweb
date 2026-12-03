@@ -6,6 +6,8 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Bug, Cog, Hammer, LayoutGrid, PaintBucket, ShieldCheck, Snowflake, Sparkles, Wrench, Zap } from "lucide-react";
 import { CustomerChrome } from "@/components/CustomerChrome";
 import { apiJson } from "@/lib/api";
+import { ServiceCitySelect } from "@/components/ServiceCitySelect";
+import { readServiceCity, SERVICE_CITY_CHANGED } from "@/lib/service-city";
 import { categories as fallbackCategories, categoryImages } from "@/lib/site-data";
 
 const fallbackServices = [];
@@ -41,8 +43,14 @@ function formatMoney(value) {
   return `Rs ${parsed.toLocaleString("en-IN")}`;
 }
 
-function ServiceCard({ item, categoryIconMap }) {
-  const bookingHref = `/booking?service=${encodeURIComponent(item.categoryLabel || "")}&serviceName=${encodeURIComponent(item.name || "")}`;
+function ServiceCard({ item, categoryIconMap, city }) {
+  const bookingParams = new URLSearchParams({
+    service: item.categoryLabel,
+    serviceName: item.name,
+    serviceId: String(item.id),
+    city,
+  });
+  const bookingHref = `/booking?${bookingParams}`;
   const photoSrc = item.image || categoryImages[item.categoryLabel];
   const categoryIcon = categoryIconMap[item.categoryLabel];
   const price = formatMoney(item.price);
@@ -136,7 +144,12 @@ function ServicesContent() {
   const [categories, setCategories] = useState(fallbackCategories);
   const [selectedCategory, setSelectedCategory] = useState("all");
   const [loading, setLoading] = useState(true);
-  const [total, setTotal] = useState(fallbackServices.length);
+  const [cities, setCities] = useState([]);
+  const [city, setCity] = useState("");
+  const [citiesLoading, setCitiesLoading] = useState(true);
+  const [citiesError, setCitiesError] = useState("");
+  const [servicesError, setServicesError] = useState("");
+  const total = services.length;
   const urlCategory = searchParams.get("category") || "all";
 
   useEffect(() => {
@@ -144,40 +157,66 @@ function ServicesContent() {
   }, [urlCategory]);
 
   useEffect(() => {
-    let mounted = true;
+    const controller = new AbortController();
+    const options = { signal: controller.signal };
 
-    async function loadData() {
-      try {
-        const [servicesResult, metaResult] = await Promise.all([apiJson("/api/v1/services"), apiJson("/api/v1/meta")]);
+    apiJson("/api/v1/cities", options).then(({ data }) => {
+      const supported = Array.isArray(data) ? data : [];
+      const saved = readServiceCity(document.cookie);
+      setCities(supported);
+      const selected = supported.find((name) => name.toLowerCase() === saved.toLowerCase()) || "";
+      setLoading(Boolean(selected));
+      setCity(selected);
+    }).catch(() => {
+      if (!controller.signal.aborted) setCitiesError("Could not load service cities.");
+    }).finally(() => {
+      if (!controller.signal.aborted) setCitiesLoading(false);
+    });
 
-        if (!mounted) {
-          return;
-        }
+    apiJson("/api/v1/meta", options).then((result) => {
+      if (result.categories?.length) setCategories(result.categories);
+    }).catch(() => {});
 
-        setServices(Array.isArray(servicesResult.data) ? servicesResult.data : fallbackServices);
-        setTotal(Number.isFinite(Number(servicesResult.total)) ? Number(servicesResult.total) : servicesResult.data?.length || fallbackServices.length);
-        setCategories(Array.isArray(metaResult.categories) && metaResult.categories.length > 0 ? metaResult.categories : fallbackCategories);
-      } catch (_error) {
-        if (!mounted) {
-          return;
-        }
-
-        setServices(fallbackServices);
-        setCategories(fallbackCategories);
-        setTotal(fallbackServices.length);
-      } finally {
-        if (mounted) {
-          setLoading(false);
-        }
-      }
+    function applyFirstCity(event) {
+      setLoading(true);
+      setCity(event.detail);
     }
-
-    void loadData();
+    window.addEventListener(SERVICE_CITY_CHANGED, applyFirstCity);
 
     return () => {
-      mounted = false;
+      controller.abort();
+      window.removeEventListener(SERVICE_CITY_CHANGED, applyFirstCity);
     };
   }, []);
+
+  useEffect(() => {
+    if (!city) {
+      setLoading(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    apiJson(`/api/v1/services?city=${encodeURIComponent(city)}`, { signal: controller.signal })
+      .then(({ data }) => {
+        if (!controller.signal.aborted) setServices(Array.isArray(data) ? data : fallbackServices);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setServicesError("Could not load services for this city.");
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+
+    return () => controller.abort();
+  }, [city]);
+
+  function handleCityChange(value) {
+    setServices(fallbackServices);
+    setServicesError("");
+    setLoading(Boolean(value));
+    setCity(value);
+    handleCategorySelect("all");
+  }
 
   const filteredServices = useMemo(() => {
     if (selectedCategory === "all") {
@@ -276,6 +315,8 @@ function ServicesContent() {
                 </p>
               </div>
 
+              <ServiceCitySelect cities={cities} city={city} onChange={handleCityChange} loading={citiesLoading} error={citiesError} />
+
               <div className="flex flex-wrap gap-2.5">
                 <span className="inline-flex items-center gap-2 rounded-full border border-tn-green-tint-2 bg-tn-green-tint px-4 py-2 font-mono text-[12.5px] font-semibold text-tn-green-deep">
                   🧰 {total} Services Available
@@ -287,7 +328,7 @@ function ServicesContent() {
             </div>
 
             <p className="mt-4 text-[13px] text-tn-muted">
-              {loading ? "Loading services..." : `${filteredServices.length} of ${total} services synced from the database`}
+              {city && (loading ? "Loading services..." : `${filteredServices.length} of ${total} services available in ${city}`)}
             </p>
           </div>
         </div>
@@ -325,11 +366,11 @@ function ServicesContent() {
 
           <div className="space-y-5">
             {filteredServices.map((item) => (
-              <ServiceCard key={item.id} item={item} categoryIconMap={categoryIconMap} />
+              <ServiceCard key={item.id} item={item} categoryIconMap={categoryIconMap} city={city} />
             ))}
-            {!loading && filteredServices.length === 0 ? (
+            {!citiesLoading && !loading && filteredServices.length === 0 ? (
               <div className="rounded-[14px] border border-dashed border-tn-border bg-tn-surface p-5 text-[13px] text-tn-muted">
-                No services found for this category.
+                {servicesError || (!city ? "Select your city to see available services." : filteredServices.length === 0 && total > 0 ? "No services found for this category." : `No services are available in ${city} yet.`)}
               </div>
             ) : null}
           </div>

@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { FirstVisitCityPicker } from "@/components/FirstVisitCityPicker";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { CalendarCheck, Grid2x2, Home as HomeIcon, UserCircle } from "lucide-react";
@@ -231,6 +232,7 @@ export function CustomerChrome({ active = "home", children, showFooter = true })
         </div>
       </header>
 
+      <FirstVisitCityPicker />
       {children}
 
       {showFooter ? (

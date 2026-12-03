@@ -27,6 +27,7 @@ const EMPTY_FORM = {
   email: "",
   address: "",
   serviceArea: "",
+  city: "",
   availabilityStatus: "available",
 };
 
@@ -213,6 +214,25 @@ export function VendorModal({ open, editingVendor, onClose, onSaved }) {
   const [form, setForm] = useState(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
   const [actionError, setActionError] = useState("");
+  const [cities, setCities] = useState([]);
+  const [citiesLoading, setCitiesLoading] = useState(true);
+  const [citiesError, setCitiesError] = useState("");
+
+  useEffect(() => {
+    if (!open) return;
+
+    let active = true;
+    setCitiesLoading(true);
+    setCitiesError("");
+    apiJson("/api/v1/cities").then(({ data }) => {
+      if (active) setCities(data);
+    }).catch(() => {
+      if (active) setCitiesError("Could not load service cities.");
+    }).finally(() => {
+      if (active) setCitiesLoading(false);
+    });
+    return () => { active = false; };
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -241,6 +261,7 @@ export function VendorModal({ open, editingVendor, onClose, onSaved }) {
         email: editingVendor.email || "",
         address: editingVendor.address || "",
         serviceArea: editingVendor.serviceArea || "",
+        city: editingVendor.city || "",
         availabilityStatus: editingVendor.availabilityStatus || "available",
       });
       setActionError("");
@@ -363,6 +384,7 @@ export function VendorModal({ open, editingVendor, onClose, onSaved }) {
         email: form.email.trim(),
         address: form.address.trim(),
         serviceArea: form.serviceArea.trim(),
+        city: form.city.trim(),
         availabilityStatus: form.availabilityStatus,
       };
 
@@ -532,6 +554,26 @@ export function VendorModal({ open, editingVendor, onClose, onSaved }) {
                     </option>
                   ))}
                 </select>
+              </div>
+              <div>
+                <label htmlFor="vendor-city" className="mb-2 block text-[13px] font-semibold text-tn-ink">Service city</label>
+                <select
+                  id="vendor-city"
+                  value={cities.find((city) => city.toLowerCase() === form.city.toLowerCase()) || ""}
+                  onChange={(event) => setForm((current) => ({ ...current, city: event.target.value }))}
+                  required
+                  disabled={citiesLoading || Boolean(citiesError) || !cities.length}
+                  className="w-full rounded-[12px] border border-tn-border bg-white px-4 py-3 text-[14px] text-tn-ink"
+                >
+                  <option value="">{citiesLoading ? "Loading cities..." : "Select a service city"}</option>
+                  {cities.map((city) => <option key={city} value={city}>{city}</option>)}
+                </select>
+                {citiesError ? <p role="alert" className="mt-1 text-xs text-red-700">{citiesError}</p> : null}
+                {!citiesLoading && !citiesError && !cities.length ? (
+                  <a href="/admin/settings#service-cities" className="mt-1 inline-block text-xs font-semibold text-tn-blue-deep">
+                    Add a city in Admin Settings
+                  </a>
+                ) : null}
               </div>
               <div>
                 <label className="mb-2 block text-[13px] font-semibold text-tn-ink">Service area</label>

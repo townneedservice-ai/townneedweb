@@ -43,11 +43,17 @@ model Category {
   @@index([parentId])
 }
 
+model City {
+  key  String @id
+  name String
+}
+
 model Vendor {
   id         Int      @id @default(autoincrement())
   name       String   @unique
   category   String
   subcategories String[] @default([])
+  city       String?
   zone       String
   rating     Float
   jobs       Int
@@ -177,6 +183,7 @@ model Booking {
   telegramStatus String   @default("NOT_SENT")
   createdAt      DateTime @default(now())
 
+  city        String?
   assignments BookingAssignment[]
 
   @@index([userId])
