@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 
 import { saveServiceCity } from "@/lib/service-city";
 
-export function ServiceCitySelect({ cities, city, onChange, loading, error }) {
+export function ServiceCitySelect({ cities, city, onChange, loading, error, className = "" }) {
   const router = useRouter();
 
   function selectCity(event) {
@@ -15,13 +15,13 @@ export function ServiceCitySelect({ cities, city, onChange, loading, error }) {
   }
 
   return (
-    <label className="inline-flex flex-col gap-2 text-sm font-semibold text-tn-ink">
+    <label className={`inline-flex w-full flex-col gap-2 text-sm font-semibold text-tn-ink sm:w-auto ${className}`}>
       Service city
       <select
         value={city}
         onChange={selectCity}
-        disabled={loading || Boolean(error) || cities.length === 0}
-        className="min-w-48 rounded-xl border border-tn-border bg-white px-4 py-2.5"
+        disabled={loading || cities.length === 0}
+        className="w-full rounded-xl border border-tn-border bg-white px-4 py-2.5 sm:min-w-48"
       >
         <option value="">{loading ? "Loading cities..." : "Select your city"}</option>
         {cities.map((name) => <option key={name} value={name}>{name}</option>)}

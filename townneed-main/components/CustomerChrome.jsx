@@ -4,8 +4,10 @@ import Link from "next/link";
 import { FirstVisitCityPicker } from "@/components/FirstVisitCityPicker";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { CalendarCheck, Grid2x2, Home as HomeIcon, UserCircle } from "lucide-react";
+import { CalendarCheck, ChevronDown, Grid2x2, Home as HomeIcon, MapPin, Menu, UserCircle, X } from "lucide-react";
 import { customerNav } from "@/lib/site-data";
+import { apiJson } from "@/lib/api";
+import { readServiceCity, saveServiceCity, SERVICE_CITY_CHANGED } from "@/lib/service-city";
 import { clearBrowserCookie, CUSTOMER_AUTH_COOKIE, CUSTOMER_AUTH_STORAGE_KEY, decodeJwtPayload, readStoredAuthToken } from "@/lib/session";
 
 function NavLink({ href, label, active }) {
@@ -17,6 +19,20 @@ function NavLink({ href, label, active }) {
       }`}
     >
       {label}
+    </Link>
+  );
+}
+
+function ServicesNavLink({ active }) {
+  return (
+    <Link
+      href="/services"
+      className={`inline-flex items-center gap-1 font-semibold transition-colors hover:text-tn-blue-deep ${
+        active ? "text-tn-blue-deep" : "text-tn-muted"
+      }`}
+    >
+      Services
+      <ChevronDown aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={2} />
     </Link>
   );
 }
@@ -43,8 +59,78 @@ function MobileNavItem({ href, label, active, icon: Icon }) {
 
 function ProfileIcon({ initials = "TN" }) {
   return (
-    <div className="grid h-9 w-9 place-items-center rounded-full bg-tn-blue-tint font-mono text-[12px] font-bold text-tn-blue-deep">
+    <div className="grid h-8 w-8 place-items-center rounded-full bg-tn-blue-tint font-mono text-[11px] font-bold text-tn-blue-deep">
       {initials}
+    </div>
+  );
+}
+
+function HeaderCitySelect() {
+  const router = useRouter();
+  const [cities, setCities] = useState([]);
+  const [city, setCity] = useState("");
+  const [isOpen, setIsOpen] = useState(false);
+  const dropdownRef = useRef(null);
+  const availableCities = city && !cities.includes(city) ? [city, ...cities] : cities;
+
+  useEffect(() => {
+    setCity(readServiceCity(document.cookie));
+    const controller = new AbortController();
+    apiJson("/api/v1/cities", { signal: controller.signal })
+      .then(({ data }) => {
+        if (!controller.signal.aborted) setCities(Array.isArray(data) ? data : []);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setCities([]);
+      });
+    return () => controller.abort();
+  }, []);
+
+  useEffect(() => {
+    const handleCityEvent = (event) => setCity(event.detail || "");
+    window.addEventListener(SERVICE_CITY_CHANGED, handleCityEvent);
+    return () => window.removeEventListener(SERVICE_CITY_CHANGED, handleCityEvent);
+  }, []);
+
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const handleOutsideClick = (event) => {
+      if (dropdownRef.current && !dropdownRef.current.contains(event.target)) setIsOpen(false);
+    };
+    document.addEventListener("mousedown", handleOutsideClick);
+    return () => document.removeEventListener("mousedown", handleOutsideClick);
+  }, [isOpen]);
+
+  function handleChange(event) {
+    const selected = event.target.value;
+    setCity(selected);
+    saveServiceCity(selected);
+    window.dispatchEvent(new CustomEvent(SERVICE_CITY_CHANGED, { detail: selected }));
+    router.refresh();
+  }
+
+  function selectCity(selected) {
+    handleChange({ target: { value: selected } });
+    setIsOpen(false);
+  }
+
+  return (
+    <div ref={dropdownRef} className="relative hidden shrink-0 md:block">
+      <button type="button" aria-haspopup="listbox" aria-expanded={isOpen} onClick={() => setIsOpen((current) => !current)} className="flex h-9 items-center gap-1.5 rounded-full border border-tn-border bg-white px-2.5 py-1.5 text-[11px] font-semibold text-tn-blue-deep shadow-sm transition-colors hover:border-tn-blue lg:h-12 lg:px-4 lg:text-[14px]">
+        <MapPin aria-hidden="true" className="h-4 w-4 text-tn-blue" strokeWidth={2.2} />
+        <span className="max-w-[92px] truncate lg:max-w-[115px]">{city || "Select City"}</span>
+        <ChevronDown aria-hidden="true" className={`h-3.5 w-3.5 text-tn-muted transition-transform ${isOpen ? "rotate-180" : ""}`} />
+      </button>
+      {isOpen ? (
+        <div role="listbox" aria-label="Select city" className="absolute left-0 top-[calc(100%+8px)] z-[70] max-h-64 min-w-full overflow-y-auto rounded-[14px] border border-tn-border bg-white p-1.5 shadow-[0_18px_40px_rgba(13,38,96,0.18)]">
+          <button type="button" role="option" aria-selected={!city} onClick={() => selectCity("")} className={`block min-h-10 w-full rounded-lg px-3 py-2 text-left text-[13px] font-semibold hover:bg-tn-blue-tint/50 ${!city ? "bg-tn-blue-tint text-tn-blue-deep" : "text-tn-muted"}`}>Select City</button>
+          {availableCities.map((name) => (
+            <button key={name} type="button" role="option" aria-selected={city === name} onClick={() => selectCity(name)} className={`block min-h-10 w-full rounded-lg px-3 py-2 text-left text-[13px] font-semibold hover:bg-tn-blue-tint/50 ${city === name ? "bg-tn-blue-tint text-tn-blue-deep" : "text-tn-muted"}`}>
+              {name}
+            </button>
+          ))}
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -54,6 +140,7 @@ export function CustomerChrome({ active = "home", children, showFooter = true })
   const menuRef = useRef(null);
   const [auth, setAuth] = useState(null);
   const [open, setOpen] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
   useEffect(() => {
     const syncAuth = () => {
@@ -137,41 +224,51 @@ export function CustomerChrome({ active = "home", children, showFooter = true })
   };
 
   return (
-    <div className="min-h-screen bg-tn-bg/50">
-      <header className="sticky top-0 z-50 border-b border-tn-border/60 bg-tn-bg/80 backdrop-blur-lg transition-all duration-300">
-        <div className="tn-container flex w-full items-center gap-2.5 py-2.5 max-[359px]:gap-1.5 sm:gap-4">
+    <div className="min-h-screen bg-tn-bg/50 pt-[58px] lg:pt-[84px]">
+      <header className="fixed inset-x-0 top-0 z-50 border-b border-tn-border/60 bg-white/95 shadow-[0_4px_24px_rgba(13,38,96,0.04)] backdrop-blur-xl transition-all duration-300">
+        <div className="tn-container max-w-none flex min-h-[58px] w-full items-center gap-2.5 px-5 py-2.5 max-[359px]:gap-1.5 sm:gap-3 lg:min-h-[84px] lg:px-16 lg:py-3">
           <Link href="/" className="group flex shrink-0 items-center whitespace-nowrap">
             <img
               src="/logo.png"
               alt="TownNeed - Your Home. Our Service."
-              className="h-9 w-auto transition-transform duration-300 group-hover:scale-[1.03] max-[359px]:h-8 sm:h-10"
+              className="h-9 w-auto transition-transform duration-300 group-hover:scale-[1.03] max-[359px]:h-7 sm:h-10 lg:h-[clamp(2.75rem,3.4vw,3.5rem)]"
             />
           </Link>
 
-          <nav className="ml-auto hidden items-center gap-8 text-[14.5px] md:flex">
+          <HeaderCitySelect />
+
+            <nav className="ml-2 hidden items-center gap-[clamp(1rem,1.7vw,2rem)] text-[clamp(0.72rem,0.85vw,0.95rem)] lg:ml-6 lg:flex">
+            <NavLink href="/" label="Home" active={active === "home"} />
             {customerNav.map((item, index) => (
-              <NavLink key={item.href} href={item.href} label={item.label} active={active === ["services", "how", "trust"][index]} />
+              index === 0 ? (
+                <ServicesNavLink key={item.href} active={active === "services"} />
+              ) : (
+                <NavLink key={item.href} href={item.href} label={item.label} active={active === ["services", "how", "trust"][index]} />
+              )
             ))}
           </nav>
 
-          <div className="ml-auto flex shrink-0 items-center gap-2.5 max-[359px]:gap-1.5 sm:gap-3 md:ml-0">
-            <Link href="/bookings" className="tn-btn tn-btn-ghost hidden px-4 py-2.5 text-[13.5px] sm:inline-flex">
+          <div className="ml-auto flex shrink-0 items-center gap-1.5 max-[359px]:gap-1 sm:gap-2 md:ml-auto">
+            <Link href="/bookings" className="tn-btn tn-btn-ghost hidden px-4 py-2.5 text-[clamp(0.72rem,0.85vw,0.95rem)] lg:inline-flex">
               My bookings
             </Link>
-            <Link href="/support" className="tn-btn tn-btn-ghost hidden px-4 py-2.5 text-[13.5px] lg:inline-flex">
+            <Link href="/support" className="tn-btn tn-btn-ghost hidden px-4 py-2.5 text-[clamp(0.72rem,0.85vw,0.95rem)] lg:inline-flex">
               Support
             </Link>
             <Link
               href="/services"
-              className="tn-btn tn-btn-primary h-[50px] w-[118px] shrink-0 px-2 py-0 text-center text-[12.5px] leading-tight max-[359px]:h-[48px] max-[359px]:w-[104px] max-[359px]:text-[12px] sm:h-auto sm:w-auto sm:px-5 sm:py-2.5 sm:text-[13.5px] sm:leading-normal"
+              className="tn-btn tn-btn-primary h-9 shrink-0 px-3 text-center text-[11.5px] leading-tight max-[359px]:h-8 max-[359px]:w-[84px] max-[359px]:px-1 max-[359px]:text-[10px] sm:px-4 sm:text-[12px] lg:h-12 lg:px-6 lg:text-[clamp(0.72rem,0.85vw,0.95rem)]"
             >
               Book a service
             </Link>
             {showAuthControls ? (
-              <Link href="/login" className="tn-btn tn-btn-ghost hidden px-4 py-2.5 text-[13.5px] sm:inline-flex">
-                Login
+              <Link href="/login" aria-label="Login" className="hidden h-8 w-8 place-items-center rounded-full border border-tn-border bg-tn-blue-tint text-tn-blue-deep transition-colors hover:border-tn-blue lg:grid">
+                <UserCircle className="h-4 w-4" strokeWidth={2} />
               </Link>
             ) : null}
+            <button type="button" aria-label={mobileNavOpen ? "Close navigation" : "Open navigation"} aria-expanded={mobileNavOpen} onClick={() => setMobileNavOpen((current) => !current)} className="grid h-9 w-9 place-items-center rounded-full border border-tn-border bg-white text-tn-blue-deep shadow-sm lg:hidden">
+              {mobileNavOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
+            </button>
             {user ? (
               <div className="relative shrink-0" ref={menuRef}>
                 <button
@@ -230,13 +327,25 @@ export function CustomerChrome({ active = "home", children, showFooter = true })
             ) : null}
           </div>
         </div>
+        {mobileNavOpen ? (
+          <div className="border-t border-tn-border/70 bg-white px-5 py-3 shadow-lg lg:hidden">
+            <nav className="mx-auto grid max-w-2xl gap-1">
+              <Link href="/" onClick={() => setMobileNavOpen(false)} className="min-h-11 rounded-xl px-3 py-3 text-sm font-semibold text-tn-blue-deep hover:bg-tn-blue-tint/50">Home</Link>
+              {customerNav.map((item, index) => (
+                <Link key={item.href} href={item.href} onClick={() => setMobileNavOpen(false)} className="min-h-11 rounded-xl px-3 py-3 text-sm font-semibold text-tn-muted hover:bg-tn-blue-tint/50">{index === 0 ? "Services" : item.label}</Link>
+              ))}
+              <Link href="/bookings" onClick={() => setMobileNavOpen(false)} className="min-h-11 rounded-xl px-3 py-3 text-sm font-semibold text-tn-muted hover:bg-tn-blue-tint/50">My bookings</Link>
+              <Link href="/support" onClick={() => setMobileNavOpen(false)} className="min-h-11 rounded-xl px-3 py-3 text-sm font-semibold text-tn-muted hover:bg-tn-blue-tint/50">Support</Link>
+            </nav>
+          </div>
+        ) : null}
       </header>
 
       <FirstVisitCityPicker />
       {children}
 
       {showFooter ? (
-        <footer className="mt-20 border-t border-white/5 bg-tn-blue-deep py-16 pb-28 text-white/70 md:pb-12">
+        <footer className="mt-20 border-t border-white/5 bg-tn-blue-deep py-16 pb-28 text-white/70 lg:pb-12">
           <div className="tn-container">
             <div className="grid gap-10 pb-12 md:grid-cols-2 lg:grid-cols-4">
               <div className="lg:col-span-1">
@@ -282,7 +391,7 @@ export function CustomerChrome({ active = "home", children, showFooter = true })
         </footer>
       ) : null}
 
-      <nav className="fixed bottom-0 left-0 right-0 z-50 border-t border-tn-border bg-white/95 backdrop-blur-md px-2 py-2 pb-[calc(8px+env(safe-area-inset-bottom))] md:hidden shadow-[0_-8px_30px_rgba(0,0,0,0.06)]">
+      <nav className="fixed bottom-0 left-0 right-0 z-50 border-t border-tn-border bg-white/95 backdrop-blur-md px-2 py-2 pb-[calc(8px+env(safe-area-inset-bottom))] lg:hidden shadow-[0_-8px_30px_rgba(0,0,0,0.06)]">
         <div className="flex items-center justify-around">
           <MobileNavItem href="/" label="Home" active={active === "home"} icon={HomeIcon} />
           <MobileNavItem href="/services" label="Services" active={active === "services"} icon={Grid2x2} />

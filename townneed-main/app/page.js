@@ -1,8 +1,9 @@
 import Link from "next/link";
 import { cookies } from "next/headers";
-import { ServiceCitySelect } from "@/components/ServiceCitySelect";
+import { HeroBookingCard } from "@/components/HeroBookingCard";
 import { SERVICE_CITY_COOKIE } from "@/lib/service-city";
 import { CustomerChrome } from "@/components/CustomerChrome";
+import { AnimatedNumber } from "@/components/AnimatedNumber";
 import { categories as fallbackCategories, categoryImages, serviceProviders as fallbackVendors, trustPoints } from "@/lib/site-data";
 import { apiJson } from "@/lib/api";
 
@@ -58,6 +59,31 @@ function TrustCardIcon({ type }) {
           <path d="M3.8 19.5c0-3.1 2.3-5.3 5.2-5.3s5.2 2.2 5.2 5.3" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
           <circle cx="16.3" cy="8.8" r="2.3" stroke="currentColor" strokeWidth="1.7" />
           <path d="M15 14.6c2.5 0 4.7 1.8 5.2 4.4" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+        </svg>
+      );
+    case "clock":
+      return (
+        <svg viewBox="0 0 24 24" fill="none" className="h-6 w-6">
+          <circle cx="12" cy="12" r="8.2" stroke="currentColor" strokeWidth="1.8" />
+          <path d="M12 7.5V12l3 2" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      );
+    case "thumb":
+      return (
+        <svg viewBox="0 0 24 24" fill="none" className="h-6 w-6">
+          <path d="M7 20V10.5H4.5V20H7zm0 0h9.2a2 2 0 0 0 1.96-1.6l1.1-5.4a2 2 0 0 0-1.96-2.4H14l.6-3.3a1.7 1.7 0 0 0-3.2-1L9 9.5H7" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round" />
+        </svg>
+      );
+    case "bolt":
+      return (
+        <svg viewBox="0 0 24 24" fill="currentColor" className="h-7 w-7">
+          <path d="M13.2 2.8 5.4 13.1c-.55.73-.03 1.77.88 1.77h4.46l-.96 6.33c-.15.98 1.1 1.5 1.64.67l7.75-11.82c.48-.74-.05-1.71-.93-1.71h-4.54l1.2-6.5c.17-.94-1.12-1.4-1.7-.64Z" />
+        </svg>
+      );
+    case "star":
+      return (
+        <svg viewBox="0 0 24 24" fill="none" className="h-7 w-7">
+          <path d="m12 3 2.75 5.57 6.15.9-4.45 4.33 1.05 6.12L12 17.03l-5.5 2.89 1.05-6.12L3.1 9.47l6.15-.9L12 3Z" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
         </svg>
       );
     case "wallet":
@@ -327,50 +353,52 @@ export default async function HomePage() {
     <CustomerChrome active="home">
       <main className="overflow-hidden">
         {/* Hero Section */}
-        <section className="relative pt-5 pb-5">
-          <div className="absolute inset-0 -z-10 bg-gradient-to-b from-tn-blue-tint/40 via-tn-blue-tint/10 to-white" />
-          <div className="absolute inset-0 -z-10 bg-[radial-gradient(45rem_50rem_at_top,theme(colors.tn-blue-tint/20),transparent)] animate-fade-in-up" />
+        <section className="relative overflow-hidden pb-0 pt-6 sm:pt-7 lg:pt-9">
+          <img
+            src="/townneed-hero-bg.png"
+            alt=""
+            aria-hidden="true"
+            fetchPriority="high"
+            className="pointer-events-none absolute inset-0 -z-10 h-full w-full object-cover object-center"
+          />
           <div className="pointer-events-none absolute -left-16 top-16 -z-10 h-64 w-64 rounded-full bg-tn-blue/10 blur-[100px]" />
           <div className="pointer-events-none absolute right-0 bottom-0 -z-10 h-72 w-72 rounded-full bg-tn-green/10 blur-[110px]" />
-          <div className="tn-container grid items-center gap-8 lg:grid-cols-[1.1fr_0.9fr]">
-            <div className="space-y-3">
-              <div className="inline-flex items-center gap-3 rounded-full border border-tn-green-tint-2 bg-white/70 px-5 py-2 font-mono text-[13px] font-semibold uppercase tracking-[0.06em] text-tn-green-deep shadow-sm backdrop-blur-md animate-fade-in-up">
-                <span className="relative flex h-2.5 w-2.5">
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-tn-green opacity-75"></span>
-                  <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-tn-green"></span>
+          <div className="tn-container mx-0 max-w-none grid items-start gap-5 px-5 pb-7 lg:grid-cols-[1.1fr_0.9fr] lg:gap-0 lg:px-10 lg:pb-5 xl:px-16">
+            <div className="space-y-4">
+              <div className="inline-flex h-10 items-center gap-2 whitespace-nowrap rounded-full border border-tn-green-tint-2 bg-tn-green-tint/80 px-3.5 py-2 text-[11px] font-bold text-tn-green-deep shadow-sm animate-fade-in-up sm:text-[12px] lg:h-11 lg:px-4 lg:text-[14px]">
+                <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-tn-green text-white">
+                  <svg viewBox="0 0 24 24" aria-hidden="true" className="h-3.5 w-3.5" fill="currentColor">
+                    <path d="M13.2 2.8 5.4 13.1c-.55.73-.03 1.77.88 1.77h4.46l-.96 6.33c-.15.98 1.1 1.5 1.64.67l7.75-11.82c.48-.74-.05-1.71-.93-1.71h-4.54l1.2-6.5c.17-.94-1.12-1.4-1.7-.64Z" />
+                  </svg>
                 </span>
-                Active in your neighborhood
+                Trusted Local Service Platform
               </div>
 
-              <h1 className="text-4xl font-bold leading-[1.05] text-tn-blue-deep md:text-[56px] tracking-tight animate-fade-in-up delay-100">
-                Your town's help,
-                <span className="block bg-gradient-to-r from-tn-green-deep via-tn-green to-emerald-400 bg-clip-text text-transparent">
-                  on its way in minutes.
+              <h1 className="max-w-[21ch] text-[clamp(2.25rem,4.3vw,4rem)] font-bold leading-[1.02] tracking-[-0.045em] text-tn-blue-deep animate-fade-in-up delay-100">
+                Your Town’s Help,
+                <span className="relative block bg-gradient-to-r from-tn-blue via-[#1769ee] to-tn-blue-deep bg-clip-text text-transparent">
+                  On Its Way in Minutes.
+                  <span aria-hidden="true" className="absolute -bottom-2 left-[58%] hidden h-1.5 w-28 -rotate-2 rounded-full bg-tn-amber sm:block" />
                 </span>
               </h1>
 
-              <p className="max-w-[46ch] text-[17.5px] leading-relaxed text-tn-muted animate-fade-in-up delay-200">
+              <p className="max-w-[49ch] text-[15px] leading-6 text-tn-muted animate-fade-in-up delay-200 sm:text-[16px] lg:text-[21px] lg:leading-7">
                 Plumbers, electricians, cleaners and more &mdash; verified locally, assigned by our team, and at your door the same day.
               </p>
 
-              <ServiceCitySelect cities={cities} city={city} error={citiesResult.status === "rejected" ? "Could not load service cities." : ""} />
-
-              <div className="flex flex-wrap gap-2.5 animate-fade-in-up delay-300">
-                {featuredCategories.slice(0, 4).map(({ label: item }) => (
-                  <Link
-                    key={item}
-                    href={`/services?category=${encodeURIComponent(item)}`}
-                    className="inline-flex items-center gap-2 rounded-full border border-tn-border/70 bg-white px-4 py-2 text-[13px] font-semibold text-tn-muted shadow-sm transition-all duration-300 hover:-translate-y-1 hover:border-tn-blue hover:text-tn-blue-deep hover:shadow-[0_10px_24px_-10px_rgba(5,84,251,0.35)]"
-                  >
-                    {item}
-                  </Link>
-                ))}
+              <div className="w-full max-w-[910px] animate-fade-in-up delay-200">
+                <HeroBookingCard
+                  cities={cities}
+                  city={city}
+                  categories={categories}
+                  popularCategories={featuredCategories.length ? featuredCategories : categories}
+                />
               </div>
 
-              <div className="flex flex-wrap gap-3 pt-1 animate-fade-in-up delay-300">
+              <div className="hidden flex-wrap gap-3 pt-1 animate-fade-in-up delay-300">
                 <Link
                   href="/services"
-                  className="inline-flex items-center justify-center gap-2 rounded-full bg-gradient-to-r from-tn-blue to-tn-blue-deep px-7 py-3.5 text-[15px] font-bold text-white shadow-[0_14px_30px_-10px_rgba(5,84,251,0.5)] transition-all duration-300 hover:-translate-y-0.5 hover:scale-[1.03] hover:shadow-[0_20px_40px_-10px_rgba(5,84,251,0.6)]"
+                  className="inline-flex items-center justify-center gap-2 rounded-full bg-tn-blue px-7 py-3.5 text-[15px] font-bold text-white shadow-[0_14px_30px_-10px_rgba(5,84,251,0.5)] transition-all duration-300 hover:-translate-y-0.5 hover:bg-tn-blue-deep hover:shadow-[0_20px_40px_-10px_rgba(5,84,251,0.6)]"
                 >
                   Book a Service
                 </Link>
@@ -382,15 +410,16 @@ export default async function HomePage() {
                 </Link>
               </div>
 
-              <div className="flex flex-wrap gap-3 pt-1 animate-fade-in-up delay-300">
+              <div className="hidden grid-cols-1 gap-3 pt-1 animate-fade-in-up delay-300 sm:grid-cols-2 xl:grid-cols-4">
                 {[
                   { icon: "shield", title: "Verified Professionals", subtitle: "Background checked" },
-                  { icon: "clock", title: "Fast Response", subtitle: "Same-day service" },
-                  { icon: "thumb", title: "Satisfaction Guaranteed", subtitle: "Pay after job's done" },
+                  { icon: "clock", title: "Fast Response", subtitle: "Quick service booking" },
+                  { icon: "thumb", title: "Satisfaction Guaranteed", subtitle: "Pay after service" },
+                  { icon: "shield", title: "Local & Trusted", subtitle: "Verified vendors in your town" },
                 ].map((item) => (
                   <div
                     key={item.title}
-                    className="group flex min-w-[168px] flex-1 items-center gap-3 rounded-[16px] border border-tn-border/70 bg-white/80 p-3 shadow-sm backdrop-blur-sm transition-all duration-300 hover:-translate-y-1 hover:border-tn-blue/40 hover:shadow-card"
+                    className="group flex min-h-[76px] items-center gap-3 rounded-[18px] border border-white/90 bg-white/90 p-3 shadow-[0_8px_25px_rgba(13,38,96,0.08)] backdrop-blur-sm transition-all duration-300 hover:-translate-y-1 hover:border-tn-blue/40 hover:shadow-card"
                   >
                     <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-tn-blue-tint text-tn-blue transition-transform duration-300 group-hover:scale-110">
                       <TrustIcon type={item.icon} />
@@ -403,7 +432,7 @@ export default async function HomePage() {
                 ))}
               </div>
 
-              <div className="flex flex-wrap items-center gap-x-8 gap-y-3 pt-2 animate-fade-in-up delay-300">
+              <div className="hidden flex-wrap items-center gap-x-8 gap-y-3 pt-2 animate-fade-in-up delay-300">
                 <div className="flex items-center gap-2">
                   <span className="grid h-8 w-8 place-items-center rounded-full bg-tn-green-tint text-tn-green-deep">
                     <TrustIcon type="shield" />
@@ -419,7 +448,7 @@ export default async function HomePage() {
               </div>
             </div>
 
-            <div className="relative hidden h-[260px] items-center justify-center overflow-hidden rounded-[28px] animate-fade-in-up delay-200 sm:flex sm:h-[350px] lg:h-[460px] xl:h-[520px]">
+            <div className="relative flex h-[clamp(280px,34vw,570px)] items-end justify-center overflow-visible rounded-[32px] animate-fade-in-up delay-200 lg:self-start">
               {/* Soft radial glow behind technician */}
               <div className="pointer-events-none absolute inset-0 [background:radial-gradient(60%_60%_at_50%_45%,rgba(5,84,251,0.14),transparent_70%)]" />
 
@@ -430,17 +459,57 @@ export default async function HomePage() {
               <div className="pointer-events-none absolute bottom-3 left-1/2 h-6 w-2/3 -translate-x-1/2 rounded-full bg-tn-blue-deep/20 blur-2xl" />
 
               <img
-                src="/ellipse-img.png"
-                alt=""
-                aria-hidden="true"
-                className="pointer-events-none absolute right-0 top-0 h-full w-full object-cover object-right"
+                src="/townneed-technician.png"
+                alt="TownNeed verified professional"
+                loading="eager"
+                className="animate-hero-float relative z-[1] h-[100%] w-[100%] object-contain object-bottom transition-transform duration-[1200ms] hover:scale-[1.025]"
               />
 
               <img
-                src="/hero-worker.png"
-                alt="TownNeed verified professional"
-                className="animate-hero-float relative h-full w-full object-contain object-center transition-transform duration-[1200ms] hover:scale-[1.03]"
+                src="/townneed-same-day-badge.png"
+                alt="Same Day Service"
+                className="absolute bottom-12 right-0 z-10 hidden w-[190px] max-w-[34vw] object-contain drop-shadow-[0_10px_18px_rgba(13,38,96,0.12)] lg:block xl:w-[220px]"
               />
+            </div>
+          </div>
+
+          <div className="tn-container mx-0 max-w-none relative -mt-2 grid gap-3 px-5 pb-7 sm:grid-cols-2 lg:-mt-10 lg:grid-cols-4 lg:px-14 xl:px-20">
+            {[
+              { icon: "shield", title: "Verified Professionals", subtitle: "Background checked", tone: "text-tn-blue", bg: "bg-tn-blue-tint" },
+              { icon: "bolt", title: "Fast Response", subtitle: "Quick service booking", tone: "text-tn-amber", bg: "bg-tn-amber-tint" },
+              { icon: "star", title: "Satisfaction Guaranteed", subtitle: "Pay only after service", tone: "text-tn-amber", bg: "bg-tn-amber-tint" },
+              { icon: "team", title: "Local & Trusted", subtitle: "Verified vendors in your town", tone: "text-tn-blue", bg: "bg-tn-blue-tint" },
+            ].map((item) => (
+              <div key={item.title} className="group flex min-h-[88px] items-center gap-3 rounded-[18px] border border-white/90 bg-white/95 p-3.5 shadow-[0_10px_28px_rgba(13,38,96,0.1)] transition-all duration-300 hover:-translate-y-1 hover:shadow-card lg:min-h-[124px] lg:gap-5 lg:rounded-[22px] lg:px-7">
+                <span className={`grid h-11 w-11 shrink-0 rounded-full ${item.bg} ${item.tone} place-items-center transition-transform duration-300 group-hover:scale-110 lg:h-16 lg:w-16`}>
+                  <TrustCardIcon type={item.icon} />
+                </span>
+                <div className="min-w-0 text-[13px] leading-tight lg:text-[17px]">
+                  <div className="font-bold leading-snug text-tn-ink">{item.title}</div>
+                  <div className="text-tn-muted lg:mt-1">{item.subtitle}</div>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="relative bg-gradient-to-r from-tn-blue-deep via-tn-blue to-[#1769ee] py-5 text-white lg:py-8">
+            <div className="tn-container mx-0 max-w-none grid gap-4 px-5 sm:grid-cols-2 lg:grid-cols-4 lg:px-14 xl:px-20">
+              <div className="flex items-center gap-3 border-white/30 sm:border-r lg:pl-5">
+                <span className="text-2xl">👥</span>
+                <span><strong className="block text-xl leading-none"><AnimatedNumber value={vendorCount} />+</strong><small className="text-white/80">Verified Vendors</small></span>
+              </div>
+              <div className="flex items-center gap-3 border-white/30 sm:border-r lg:pl-5">
+                <span className="text-2xl">▦</span>
+                <span><strong className="block text-xl leading-none"><AnimatedNumber value={categories.length} />+</strong><small className="text-white/80">Service Categories</small></span>
+              </div>
+              <div className="flex items-center gap-3 border-white/30 lg:border-r lg:pl-5">
+                <span className="text-2xl">⌖</span>
+                <span><strong className="block text-base leading-none">Your Town</strong><small className="text-white/80">{city || "Nearby"}</small></span>
+              </div>
+              <div className="flex items-center gap-3 lg:pl-5">
+                <span className="text-2xl">◉</span>
+                <span><strong className="block text-base leading-none">Dedicated Support</strong><small className="text-white/80">For a hassle-free experience</small></span>
+              </div>
             </div>
           </div>
         </section>
