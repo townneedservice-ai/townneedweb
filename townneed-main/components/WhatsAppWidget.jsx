@@ -58,12 +58,15 @@ export function WhatsAppWidget() {
     let active = true;
 
     fetch(`${getSupportApiBase()}/api/whatsapp/settings`)
-      .then((response) => response.json())
+      .then((response) => {
+        if (!response.ok) throw new Error(`WhatsApp settings request failed: ${response.status}`);
+        return response.json();
+      })
       .then((result) => {
         if (active) setSettings(result.data);
       })
-      .catch((fetchError) => {
-        console.error("WhatsAppWidget: failed to load /api/whatsapp/settings", fetchError);
+      .catch(() => {
+        // The widget is optional. Keep the page usable when the local support API is offline.
         if (active) setSettings(null);
       });
 

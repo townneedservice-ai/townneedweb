@@ -160,15 +160,20 @@ function ServicesContent() {
     const controller = new AbortController();
     const options = { signal: controller.signal };
 
+    const savedCity = readServiceCity(document.cookie);
     apiJson("/api/v1/cities", options).then(({ data }) => {
       const supported = Array.isArray(data) ? data : [];
-      const saved = readServiceCity(document.cookie);
-      setCities(supported);
-      const selected = supported.find((name) => name.toLowerCase() === saved.toLowerCase()) || "";
+      setCities(supported.length ? supported : (savedCity ? [savedCity] : []));
+      const selected = supported.find((name) => name.toLowerCase() === savedCity.toLowerCase()) || savedCity || "";
       setLoading(Boolean(selected));
       setCity(selected);
     }).catch(() => {
-      if (!controller.signal.aborted) setCitiesError("Could not load service cities.");
+      if (!controller.signal.aborted) {
+        setCities(savedCity ? [savedCity] : []);
+        setCity(savedCity || "");
+        setLoading(Boolean(savedCity));
+        setCitiesError("Could not load service cities.");
+      }
     }).finally(() => {
       if (!controller.signal.aborted) setCitiesLoading(false);
     });
@@ -215,6 +220,7 @@ function ServicesContent() {
     setServicesError("");
     setLoading(Boolean(value));
     setCity(value);
+    window.dispatchEvent(new CustomEvent(SERVICE_CITY_CHANGED, { detail: value }));
     handleCategorySelect("all");
   }
 
@@ -305,7 +311,7 @@ function ServicesContent() {
               <span className="text-tn-blue-deep">Services</span>
             </div>
 
-            <div className="flex flex-wrap items-end justify-between gap-6">
+            <div className="flex flex-col gap-5 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between sm:gap-6">
               <div>
                 <h1 className="font-display text-[34px] font-bold tracking-tight text-tn-blue-deep sm:text-[40px] lg:text-[48px]">
                   Our Services
@@ -315,9 +321,9 @@ function ServicesContent() {
                 </p>
               </div>
 
-              <ServiceCitySelect cities={cities} city={city} onChange={handleCityChange} loading={citiesLoading} error={citiesError} />
+              <ServiceCitySelect cities={cities} city={city} onChange={handleCityChange} loading={citiesLoading} error={citiesError} className="order-2 sm:order-none" />
 
-              <div className="flex flex-wrap gap-2.5">
+              <div className="order-3 flex w-full flex-wrap gap-2.5 sm:order-none sm:w-auto">
                 <span className="inline-flex items-center gap-2 rounded-full border border-tn-green-tint-2 bg-tn-green-tint px-4 py-2 font-mono text-[12.5px] font-semibold text-tn-green-deep">
                   🧰 {total} Services Available
                 </span>
@@ -335,9 +341,6 @@ function ServicesContent() {
 
         <div className="tn-container pt-6">
           <div className="relative mb-6">
-            <div className="pointer-events-none absolute inset-y-0 left-0 z-[5] w-8 bg-gradient-to-r from-tn-bg to-transparent sm:w-12" />
-            <div className="pointer-events-none absolute inset-y-0 right-0 z-[5] w-8 bg-gradient-to-l from-tn-bg to-transparent sm:w-12" />
-
             <div
               ref={filterScrollRef}
               onMouseDown={handleFilterDragStart}
@@ -353,7 +356,7 @@ function ServicesContent() {
                   onClick={() => handleCategorySelect(item.value)}
                   className={`inline-flex h-11 shrink-0 items-center gap-2 whitespace-nowrap rounded-full border px-5 font-mono text-[13px] font-semibold transition-all duration-300 hover:-translate-y-0.5 ${
                     selectedCategory === item.value
-                      ? "border-transparent bg-gradient-to-r from-tn-blue to-tn-blue-deep text-white shadow-[0_10px_24px_-10px_rgba(5,84,251,0.5)]"
+                      ? "border-tn-blue bg-tn-blue text-white shadow-[0_10px_24px_-10px_rgba(5,84,251,0.5)]"
                       : "border-tn-border bg-white text-tn-muted hover:border-tn-blue hover:text-tn-blue-deep hover:shadow-sm"
                   }`}
                 >

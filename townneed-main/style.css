@@ -450,6 +450,10 @@ ul{ margin:0; padding:0; list-style:none; }
 .status-dot.off{ background:var(--ink-faint); }
 
 /* modal */
+@keyframes cityPickerIn{
+  from{ opacity:0; transform:scale(.96) translateY(8px); }
+  to{ opacity:1; transform:scale(1) translateY(0); }
+}
 .modal-backdrop{
   position:fixed; inset:0; background:rgba(13,38,96,0.35); backdrop-filter:blur(2px);
   display:none; align-items:center; justify-content:center; z-index:100; padding:20px;
