@@ -7,6 +7,8 @@ import { apiJson } from "@/lib/api";
 import { readServiceCity, SERVICE_CITY_CHANGED } from "@/lib/service-city";
 
 const base = "/api/v1/transport";
+const GoogleTransportMap = dynamic(() => import("./GoogleTransportMap"), { ssr: false, loading: () => <div className="h-[340px] rounded-2xl bg-slate-100 lg:h-[550px]" role="status">Loading Google map</div> });
+const googleEnabled = String(process.env.NEXT_PUBLIC_TRANSPORT_MAP_PROVIDER || "ors").toLowerCase() === "google";
 const TransportMap = dynamic(() => import("./TransportMap"), { ssr: false, loading: () => <div className="h-[340px] rounded-2xl bg-slate-100 lg:h-[550px]" role="status">Loading map…</div> });
 const inputClass = "w-full min-w-0 rounded-xl border border-tn-border bg-white px-3 py-2.5";
 const empty = { coordinates: null, address: "", landmark: "", query: "", results: [], status: "" };
@@ -15,28 +17,26 @@ function getLocation(path, params, signal) {
   return apiJson(`${base}${path}?${new URLSearchParams(params)}`, { signal });
 }
 
-function PlaceFields({ name, place, setQuery, setLandmark, onSearch, onChoose, onPin, pinActive, disabled }) {
+function PlaceFields({ name, place, setQuery, setLandmark, onChoose, onPin, pinActive, disabled }) {
   return (
     <fieldset disabled={disabled} className="grid min-w-0 gap-2">
       <legend className="mb-2 font-semibold text-tn-blue-deep">{name}</legend>
-      <div className="flex flex-wrap gap-2 sm:flex-nowrap">
+      <div className="flex gap-2">
         <input className={inputClass} aria-label={`${name} address search`} value={place.query}
           onChange={(event) => setQuery(event.target.value)} placeholder="Search address or choose a pin" maxLength={120} />
-        <button type="button" onClick={onSearch} disabled={place.query.trim().length < 3}
-          className="tn-btn tn-btn-outline shrink-0">Search</button>
       </div>
       {place.status && <p role="status" className="text-sm text-tn-muted">{place.status}</p>}
       {place.results.length > 0 && (
-        <ul className="divide-y divide-tn-border rounded-lg border border-tn-border">
+        <ul className="divide-y divide-tn-border rounded-lg border border-tn-border bg-white shadow-sm">
           {place.results.map((result, index) => (
             <li key={index}><button type="button" className="w-full px-3 py-2 text-left text-sm hover:bg-tn-blue-tint"
-              onClick={() => onChoose(result)}>{result.address}</button></li>
+              onClick={() => onChoose(result)}><strong className="block text-tn-blue-deep">{result.name || result.address}</strong>{result.address && result.address !== (result.name || result.address) && <span className="block text-xs text-tn-muted">{result.address}</span>}</button></li>
           ))}
         </ul>
       )}
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" aria-pressed={pinActive} onClick={onPin}
-          className={`tn-btn ${pinActive ? "tn-btn-primary" : "tn-btn-outline"}`}>Set {name.toLowerCase()} pin</button>
+          className={`tn-btn ${pinActive ? "tn-btn-primary" : "tn-btn-outline"}`}>{pinActive ? "Adjust on map" : `Choose ${name.toLowerCase()} on map`}</button>
         {place.coordinates && <span className="min-w-0 break-words text-sm text-tn-muted">{place.address || "Pin selected"}</span>}
       </div>
       <input className={inputClass} aria-label={`${name} landmark`} value={place.landmark}
@@ -55,6 +55,10 @@ export function TransportRoutePlanner({ preferredSubcategory = "" }) {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const placeRequests = useRef({});
+  const searchTimers = useRef({});
+  const searchSequence = useRef({ pickup: 0, drop: 0 });
+  const lastSearch = useRef({});
+  const placeSessions = useRef({ pickup: null, drop: null });
   const routeRequest = useRef(null);
   const currentCity = useRef("");
 
@@ -62,6 +66,8 @@ export function TransportRoutePlanner({ preferredSubcategory = "" }) {
     currentCity.current = key;
     routeRequest.current?.abort();
     Object.values(placeRequests.current).forEach((request) => request.abort());
+    Object.values(searchTimers.current).forEach((timer) => clearTimeout(timer));
+    searchSequence.current = { pickup: searchSequence.current.pickup + 1, drop: searchSequence.current.drop + 1 };
     setCityKey(key);
     setBounds(null);
     setPlaces({ pickup: empty, drop: empty });
@@ -104,6 +110,7 @@ export function TransportRoutePlanner({ preferredSubcategory = "" }) {
   useEffect(() => () => {
     routeRequest.current?.abort();
     Object.values(placeRequests.current).forEach((request) => request.abort());
+    Object.values(searchTimers.current).forEach((timer) => clearTimeout(timer));
   }, []);
 
   function updatePlace(kind, values) {
@@ -127,6 +134,8 @@ export function TransportRoutePlanner({ preferredSubcategory = "" }) {
   async function pin(kind, coordinates, address = "") {
     if (!currentCity.current) return;
     invalidateRoute();
+    clearTimeout(searchTimers.current[kind]);
+    searchSequence.current[kind] += 1;
     updatePlace(kind, {
       coordinates, address, query: address, results: [], status: "",
     });
@@ -143,44 +152,76 @@ export function TransportRoutePlanner({ preferredSubcategory = "" }) {
     }
   }
 
-  async function search(kind) {
+  async function search(kind, text, sequence) {
+    const requestKey = `${currentCity.current}:${text.toLowerCase()}`;
+    if (lastSearch.current[kind] === requestKey) return;
+    lastSearch.current[kind] = requestKey;
     const controller = startPlaceRequest(kind);
     updatePlace(kind, { results: [], status: "Searching…" });
     try {
-      const { data } = await getLocation("/locations/search", { cityKey, q: places[kind].query }, controller.signal);
-      if (!controller.signal.aborted) updatePlace(kind, { results: data, status: data.length ? "" : "Address not found. Select a pin on the map." });
+      const { data } = await getLocation("/locations/autocomplete", { cityKey: currentCity.current, q: text, sessionToken: placeSessions.current[kind] || "" }, controller.signal);
+      if (!controller.signal.aborted && searchSequence.current[kind] === sequence) updatePlace(kind, { results: data.slice(0, 5), status: data.length ? "" : "No matching location found inside the selected service area." });
     } catch (failure) {
-      if (!controller.signal.aborted) updatePlace(kind, { status: failure.message });
+      if (!controller.signal.aborted && searchSequence.current[kind] === sequence) updatePlace(kind, { status: failure.status === 429 ? "Suggestions are temporarily rate-limited. Choose a pin on the map if needed." : failure.message });
+    }
+  }
+
+  function scheduleSearch(kind, value) {
+    placeRequests.current[kind]?.abort();
+    clearTimeout(searchTimers.current[kind]);
+    invalidateRoute();
+    const sequence = searchSequence.current[kind] + 1;
+    searchSequence.current[kind] = sequence;
+    lastSearch.current[kind] = "";
+    if (googleEnabled && !placeSessions.current[kind]) placeSessions.current[kind] = crypto.randomUUID();
+    updatePlace(kind, { query: value, coordinates: null, address: "", results: [], status: "" });
+    if (value.trim().length < 3 || !currentCity.current) return;
+    searchTimers.current[kind] = setTimeout(() => search(kind, value.trim(), sequence), 600);
+  }
+
+  async function chooseSuggestion(kind, result) {
+    if (!result.placeId || !googleEnabled) return pin(kind, result.coordinates, result.address);
+    const sessionToken = placeSessions.current[kind];
+    updatePlace(kind, { results: [], status: "Loading selected location" });
+    try {
+      const { data } = await getLocation("/locations/details", { cityKey: currentCity.current, placeId: result.placeId, sessionToken: sessionToken || "" });
+      placeSessions.current[kind] = null;
+      return pin(kind, data.coordinates, data.address);
+    } catch (failure) {
+      updatePlace(kind, { status: failure.message });
     }
   }
 
   function currentLocation() {
-    if (!navigator.geolocation) return setError("Current location is unavailable. Use a pickup pin.");
+    if (!navigator.geolocation) return setError("Current location is unavailable. Search an address or choose a map pin.");
     const key = cityKey;
     navigator.geolocation.getCurrentPosition(({ coords }) => {
-      if (currentCity.current === key) pin("pickup", [coords.longitude, coords.latitude]);
+      if (currentCity.current === key) pin(activePin, [coords.longitude, coords.latitude]);
     }, () => {
-      if (currentCity.current === key) setError("Could not access your location. Search an address or set a pickup pin.");
+      if (currentCity.current === key) setError("Could not access your location. Search an address or choose a map pin.");
     }, { timeout: 10000, maximumAge: 10000 });
   }
 
-  async function calculateRoute() {
+  useEffect(() => {
+    if (!cityKey || !places.pickup.coordinates || !places.drop.coordinates) return undefined;
     invalidateRoute();
     const controller = new AbortController();
     routeRequest.current = controller;
     setLoading(true);
-    try {
-      const { data } = await apiJson(`${base}/route`, {
+    const timer = setTimeout(() => {
+      apiJson(`${base}/route`, {
         method: "POST", headers: { "Content-Type": "application/json" }, signal: controller.signal,
         body: JSON.stringify({ cityKey, pickup: places.pickup.coordinates, drop: places.drop.coordinates }),
+      }).then(({ data }) => {
+        if (!controller.signal.aborted) setRoute(data);
+      }).catch((failure) => {
+        if (!controller.signal.aborted) setError(failure.message);
+      }).finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
       });
-      if (!controller.signal.aborted) setRoute(data);
-    } catch (failure) {
-      if (!controller.signal.aborted) setError(failure.message);
-    } finally {
-      if (!controller.signal.aborted) setLoading(false);
-    }
-  }
+    }, 300);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [cityKey, places.pickup.coordinates, places.drop.coordinates]);
 
   return (
     <main className="tn-container py-8">
@@ -196,16 +237,11 @@ export function TransportRoutePlanner({ preferredSubcategory = "" }) {
           {["pickup", "drop"].map((kind) => (
             <PlaceFields key={kind} name={kind === "pickup" ? "Pickup" : "Drop"} place={places[kind]} disabled={!cityKey}
               pinActive={activePin === kind} onPin={() => setActivePin(kind)}
-              setQuery={(value) => {
-                placeRequests.current[kind]?.abort();
-                invalidateRoute();
-                updatePlace(kind, { query: value, coordinates: null, address: "", results: [], status: "" });
-              }}
+              setQuery={(value) => scheduleSearch(kind, value)}
               setLandmark={(value) => updatePlace(kind, { landmark: value })}
-              onSearch={() => search(kind)} onChoose={(result) => pin(kind, result.coordinates, result.address)} />
+              onChoose={(result) => chooseSuggestion(kind, result)} />
           ))}
-          <button type="button" className="tn-btn tn-btn-primary" disabled={loading || !places.pickup.coordinates || !places.drop.coordinates}
-            onClick={calculateRoute}>{loading ? "Calculating route…" : "Calculate road distance"}</button>
+          {loading && <p role="status" className="text-sm text-tn-muted">Calculating distance and available fares…</p>}
           {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
           {route && (
             <p role="status" className="font-semibold text-tn-blue-deep">
@@ -213,13 +249,14 @@ export function TransportRoutePlanner({ preferredSubcategory = "" }) {
             </p>
           )}
           {route && <TransportCheckout key={JSON.stringify([cityKey, places.pickup.coordinates, places.drop.coordinates, places.pickup.address, places.drop.address, places.pickup.landmark, places.drop.landmark])}
-            cityKey={cityKey} places={places} preferredSubcategory={preferredSubcategory} />}
+            cityKey={cityKey} places={places} route={route} preferredSubcategory={preferredSubcategory} />}
         </section>
         <section aria-label="Pickup and drop map" className="relative isolate min-w-0">
-          <TransportMap bounds={bounds} pickup={places.pickup.coordinates} drop={places.drop.coordinates}
-            route={route?.geometry} activePin={activePin} onPin={pin} />
+          {googleEnabled ? <GoogleTransportMap bounds={bounds} pickup={places.pickup.coordinates} drop={places.drop.coordinates}
+            route={route?.geometry} activePin={activePin} onPin={pin} /> : <TransportMap bounds={bounds} pickup={places.pickup.coordinates} drop={places.drop.coordinates}
+            route={route?.geometry} activePin={activePin} onPin={pin} />}
           <button type="button" disabled={!cityKey} className="tn-btn tn-btn-outline absolute right-3 top-3 z-[500] bg-white"
-            onClick={currentLocation}>Use current location</button>
+            onClick={currentLocation}>Use current location for {activePin === "pickup" ? "Pickup" : "Drop"}</button>
         </section>
       </div>
     </main>

@@ -194,11 +194,17 @@ function createTransportConfigRouter(requireAdminSession) {
 
   router.put("/service-areas/:cityKey/vehicles/:vehicleTypeId/fare", handle((db, { params, body }) => {
     const key = { cityKey: params.cityKey, vehicleTypeId: id(params.vehicleTypeId) };
-    const values = fareValues(body);
-    return db.transportFareRule.upsert({
+    return db.transportVehicleType.findUnique({ where: { id: key.vehicleTypeId }, select: { requiresGoods: true } }).then((vehicleType) => {
+      if (!vehicleType) throw new ConfigurationError("Vehicle type not found.", 404);
+      const values = fareValues(body);
+      if (!vehicleType.requiresGoods && values.helperMinor !== 0) {
+        throw new ConfigurationError("Helper charge is only available for Loading Auto.");
+      }
+      return db.transportFareRule.upsert({
       where: { cityKey_vehicleTypeId: key },
       create: { ...key, ...values },
       update: values,
+      });
     });
   }));
 

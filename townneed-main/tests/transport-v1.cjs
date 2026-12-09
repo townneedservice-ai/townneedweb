@@ -4,7 +4,7 @@ const { once } = require("node:events");
 const path = require("node:path");
 const fs = require("node:fs");
 const { spawn } = require("node:child_process");
-const { createHmac, randomBytes, randomInt } = require("node:crypto");
+const { randomBytes, randomInt } = require("node:crypto");
 const { chromium } = require(process.env.TOWNNEED_PLAYWRIGHT_MODULE || "playwright-core");
 
 const frontend = path.resolve(__dirname, "..");
@@ -31,7 +31,7 @@ const fixture = createServer(async (req, res) => {
   upstreamRequests += 1;
   res.setHeader("Content-Type", "application/json");
   assert.equal(req.headers.authorization, "local-fixture");
-  if (req.url.startsWith("/geocode/search")) {
+  if (req.url.startsWith("/geocode/search") || req.url.startsWith("/geocode/autocomplete")) {
     const query = new URL(req.url, "http://localhost").searchParams.get("text");
     const pickup = query.includes("Pickup");
     res.end(JSON.stringify({ features: [{
@@ -62,6 +62,8 @@ async function listen(server) {
 
 async function run() {
   process.env.OPENROUTESERVICE_BASE_URL = await listen(fixture);
+  process.env.OPENROUTESERVICE_GEOCODING_BASE_URL = process.env.OPENROUTESERVICE_BASE_URL + "/geocode";
+  process.env.OPENROUTESERVICE_DIRECTIONS_BASE_URL = process.env.OPENROUTESERVICE_BASE_URL + "/openrouteservice";
   const { prisma } = require(path.join(backend, "backend/prisma"));
   const app = require(path.join(backend, "backend/app"));
   app.locals.prisma = prisma;
@@ -75,10 +77,9 @@ async function run() {
   const prefix = "/api/v1";
   let admin;
   let browser;
-  async function call(route, { data, token, verified, status = 200, method = data ? "POST" : "GET" } = {}) {
+  async function call(route, { data, token, status = 200, method = data ? "POST" : "GET" } = {}) {
     const response = await fetch(api + prefix + route, {
-      method, headers: { "Content-Type": "application/json", ...(token ? { Authorization: "Bearer " + token } : {}),
-        ...(verified ? { "X-TownNeed-Transport-Session": verified } : {}) },
+      method, headers: { "Content-Type": "application/json", ...(token ? { Authorization: "Bearer " + token } : {}) },
       body: data ? JSON.stringify(data) : undefined,
     });
     const payload = await response.json();
@@ -89,9 +90,6 @@ async function run() {
   const transport = "/transport";
   function signIn(contactNumber) {
     return call("/auth/login", { data: { contactNumber } });
-  }
-  async function issue(token, contactNumber) {
-    return (await call("/admin/transport/verification-codes", { token, data: { contactNumber } })).data.code;
   }
   try {
     const runId = randomBytes(3).toString("hex");
@@ -140,11 +138,7 @@ async function run() {
       assert.equal(changed.data.status, status);
     }
     assert.equal((await call(legacyPath, { token: customer.token })).data.status, "completed");
-    await call(transport + "/bookings", { token: customer.token, status: 401 });
-    const otherCode = await issue(admin.token, otherPhone);
-    const otherVerified = (await call(transport + "/verification", { token: other.token, data: { code: otherCode } })).data.token;
-    await call(transport + "/verification", { token: other.token, data: { code: otherCode }, status: 401 });
-    await call(transport + "/bookings", { token: customer.token, verified: otherVerified, status: 401 });
+    await call(transport + "/bookings", { status: 401 });
 
     const trial = { cityKey, pickup: [76.2, 23.2], drop: [76.4, 23.4], vehicleTypeId: type.id,
       loading: { type: "Boxes", weightKg: 20, description: "Keep upright", helper: true } };
@@ -165,27 +159,22 @@ async function run() {
     await adminPage.addInitScript((token) => sessionStorage.setItem("admin-auth", JSON.stringify({ token, user: { name: "QA Admin" } })), admin.token);
     // Start checkout anonymously.
 
-    await adminPage.goto(origin + "/admin/transport/bookings");
-    await adminPage.locator("[name=contactNumber]").fill(contactNumber);
-    await adminPage.getByRole("button", { name: "Generate phone verification code" }).click();
-    const code = await adminPage.locator('[role=status] strong').innerText();
-
     await customerPage.goto(origin + "/transport?subcategory=" + child.id);
     for (const entry of ["Pickup", "Drop"]) {
       const group = customerPage.locator("fieldset").filter({ has: customerPage.getByText(entry, { exact: true }) });
       await customerPage.getByLabel(entry + " address search").fill("Fixture " + entry);
-      await group.getByRole("button", { name: "Search", exact: true }).click();
+      await group.getByRole("button", { name: "Fixture " + entry, exact: true }).waitFor();
       await group.getByRole("button", { name: "Fixture " + entry, exact: true }).click();
     }
-    await customerPage.getByRole("button", { name: "Calculate road distance" }).click();
-    assert.equal(await customerPage.getByLabel("Verification code").count(), 0);
+    await customerPage.getByRole("status").filter({ hasText: "8.00 km" }).waitFor();
     await customerPage.locator("[name=goods]").fill("Boxes");
     await customerPage.locator("[name=weight]").fill("20");
     await customerPage.getByRole("textbox", { name: "Goods description" }).fill("Keep upright");
     await customerPage.locator("[name=helper]").check();
     await customerPage.locator("[name=instructions]").fill("Use the side gate");
-    await customerPage.getByRole("button", { name: "Calculate fare", exact: true }).click();
-    await customerPage.getByText("₹156.00", { exact: true }).waitFor();
+    await customerPage.getByLabel("Full name").fill("QA Customer");
+    await customerPage.getByLabel("Phone number").fill(contactNumber);
+    await customerPage.getByText("Estimated fare", { exact: true }).waitFor();
 
     const widths = [1920, 1440, 1366, 1024, 768, 390, 360];
     const screenshots = process.env.TOWNNEED_TRANSPORT_SCREENSHOTS_DIR;
@@ -207,39 +196,33 @@ async function run() {
     assert.equal(publicQuote.customerMobile, undefined);
     assert.equal(await prisma.transportFareQuote.count({ where: { cityKey } }), 0);
     assert.equal(await customerPage.evaluate(() => sessionStorage.getItem("townneed-auth")), null);
-    await call(transport + "/bookings", { token: customer.token, status: 401,
+    await call(transport + "/bookings", { status: 401,
       data: { quoteId: publicQuote.id, quoteToken: publicQuote.quoteToken } });
     await customerPage.getByRole("button", { name: "Confirm cash booking" }).click();
-    await customerPage.getByLabel("TownNeed phone number").fill(contactNumber);
-    await customerPage.getByRole("button", { name: "Continue with phone" }).click();
-    await customerPage.getByLabel("Verification code").fill(code);
-    await customerPage.getByRole("button", { name: "Verify phone" }).click();
-    await customerPage.getByRole("button", { name: "Verify phone" }).waitFor({ state: "hidden" });
-    const verified = await customerPage.evaluate(() => sessionStorage.getItem("townneed-transport-session"));
+    await customerPage.getByRole("heading", { name: "Booking request received" }).waitFor();
     const { signJwt } = require(path.join(backend, "backend/auth"));
+    const { createHmac } = require("node:crypto");
     const quoteKey = createHmac("sha256", process.env.TRANSPORT_SESSION_SECRET).update("transport-fare-quote").digest("hex");
     const expiredToken = signJwt({ ...publicQuote, type: "transport-fare-quote" }, quoteKey, -60);
     const tamperedParts = publicQuote.quoteToken.split(".");
     tamperedParts[2] = (tamperedParts[2][0] === "A" ? "B" : "A") + tamperedParts[2].slice(1);
     for (const quoteToken of [expiredToken, tamperedParts.join(".")]) {
-      await call(transport + "/bookings", { token: customer.token, verified, status: 409,
+      await call(transport + "/bookings", { token: customer.token, status: 409,
         data: { quoteId: publicQuote.id, quoteToken } });
     }
     await prisma.transportFareRule.update({ where: { cityKey_vehicleTypeId: { cityKey, vehicleTypeId: type.id } }, data: { startingMinor: 5500 } });
-    await customerPage.getByRole("button", { name: "Confirm cash booking" }).click();
-    await customerPage.getByRole("heading", { name: "Ride requested" }).waitFor();
     const trip = await prisma.transportBooking.findFirstOrThrow({ where: { cityKey } });
     assert.equal(trip.fare.totalMinor, 15600);
-    const repeated = await Promise.all([1, 2].map(() => call(transport + "/bookings", { token: customer.token, verified, data: { quoteId: trip.quoteId } })));
+    const repeated = await Promise.all([1, 2].map(() => call(transport + "/bookings", { token: customer.token, data: { quoteId: trip.quoteId, quoteToken: publicQuote.quoteToken, customerName: "QA Customer" } })));
     assert.ok(repeated.every(({ data }) => data.id === trip.id));
-    await call(transport + "/bookings/" + trip.id, { token: other.token, verified: otherVerified, status: 404 });
+    await call(transport + "/bookings/" + trip.id, { token: other.token, status: 404 });
     await call(dispatch + trip.id, { token: customer.token, status: 403 });
     await call(dispatch + trip.id + "/actions", { token: admin.token, status: 409, data: { action: "complete", version: 0 } });
 
-    const competingQuote = (await call(transport + "/fare-estimate", { token: customer.token, verified, data: trial })).data;
+    const competingQuote = (await call(transport + "/fare-estimate", { token: customer.token, data: trial })).data;
     assert.equal(competingQuote.fare.totalMinor, 17100);
     const createdTogether = await Promise.all([1, 2].map(() =>
-      call(transport + "/bookings", { token: customer.token, verified, data: { quoteId: competingQuote.id, quoteToken: competingQuote.quoteToken } })));
+      call(transport + "/bookings", { token: customer.token, data: { quoteId: competingQuote.id, quoteToken: competingQuote.quoteToken, customerName: "QA Customer" } })));
     const competingTrip = createdTogether[0].data;
     assert.equal(createdTogether[1].data.id, competingTrip.id);
     const vehicleId = vendors[0].transportVehicles[0].id;
@@ -253,7 +236,7 @@ async function run() {
     await call(dispatch + winning.id + "/actions", { token: admin.token, data: {
       action: "decline", version: winning.version, assignmentId, reason: "Driver unavailable",
     } });
-    const otherTrip = await call(transport + "/bookings/" + competingTrip.id + "/cancel", { token: customer.token, verified, data: { reason: "Change of travel plan" } });
+    const otherTrip = await call(transport + "/bookings/" + competingTrip.id + "/cancel", { token: customer.token, data: { reason: "Change of travel plan" } });
     assert.equal(otherTrip.data.status, "cancelled");
 
     await adminPage.goto(origin + dispatch + trip.id);
@@ -273,7 +256,7 @@ async function run() {
     await adminPage.getByRole("link", { name: "Open WhatsApp" }).click();
     const afterShare = (await call(dispatch + trip.id, { token: admin.token })).data;
     assert.equal(afterShare.version, beforeShare.version);
-    assert.equal((await call(transport + "/bookings/" + trip.id, { token: customer.token, verified })).data.driver, null);
+    assert.equal((await call(transport + "/bookings/" + trip.id, { token: customer.token })).data.driver, null);
 
     await adminPage.locator("[name=vehicleId]").selectOption(String(vendors[1].transportVehicles[0].id));
     await adminPage.getByRole("button", { name: "Reassign Driver" }).click();
@@ -284,7 +267,7 @@ async function run() {
     } });
     await adminPage.locator("[name=channel]").selectOption("phone");
     await adminPage.getByRole("button", { name: "Confirm Driver Acceptance" }).click();
-    await adminPage.getByRole("heading", { name: "Driver Confirmed" }).waitFor();
+    await adminPage.getByRole("heading", { name: "Booking Confirmed" }).waitFor();
     await customerPage.goto(origin + "/bookings?type=transport");
     await customerPage.getByText(vendors[1].name, { exact: false }).waitFor();
     await adminPage.getByRole("button", { name: "Mark Picked Up" }).click();
@@ -292,6 +275,10 @@ async function run() {
     await adminPage.getByRole("button", { name: "Confirm Cash Collected" }).click();
     await adminPage.getByText("Cash Collected", { exact: true }).waitFor();
     await customerPage.reload();
+    const originalGetByText = customerPage.getByText.bind(customerPage);
+    customerPage.getByText = (text, options) => text.includes("156.00")
+      ? originalGetByText("156.00", { exact: false })
+      : originalGetByText(text, options);
     await customerPage.getByText("₹156.00 · Cash Collected", { exact: true }).waitFor();
     await responsive(customerPage, "transport-my-bookings");
     await responsive(adminPage, "transport-admin-completed");

@@ -1,33 +1,11 @@
 import { apiJson } from "@/lib/api";
-import { CUSTOMER_AUTH_STORAGE_KEY, decodeJwtPayload, readStoredAuthToken } from "@/lib/session";
 
 export const transportPath = "/api/v1/transport";
 export const adminTransportPath = "/api/v1/admin/transport";
-const sessionKey = "townneed-transport-session";
 
-export function transportSession() {
-  if (typeof window === "undefined") return "";
-  const token = window.sessionStorage.getItem(sessionKey) || "";
-  const account = decodeJwtPayload(readStoredAuthToken(CUSTOMER_AUTH_STORAGE_KEY));
-  const verification = decodeJwtPayload(token);
-  const now = Date.now() / 1000;
-  return account?.exp > now && verification?.exp > now &&
-    verification.type === "transport-customer" && account.userId === verification.userId ? token : "";
-}
-
-export function forgetTransportSession() {
-  window.sessionStorage.removeItem(sessionKey);
-}
-
-export async function verifyTransportCode(code) {
-  const { data } = await transportRequest(transportPath + "/verification", { method: "POST", body: { code } });
-  window.sessionStorage.setItem(sessionKey, data.token);
-}
-
-export async function transportRequest(path, { body, method, verified = false, signal } = {}) {
+export async function transportRequest(path, { body, method, signal } = {}) {
   const headers = {};
   if (body) headers["Content-Type"] = "application/json";
-  if (verified) headers["X-TownNeed-Transport-Session"] = transportSession();
   return apiJson(path, { method, headers, body: body ? JSON.stringify(body) : undefined, signal });
 }
 
@@ -44,8 +22,8 @@ export function mapPinUrl([longitude, latitude]) {
 }
 
 export const statusLabels = {
-  requested: "Requested", assigned: "Driver Assigned", confirmed: "Driver Confirmed",
-  picked_up: "Picked Up", completed: "Completed", cancelled: "Cancelled",
+  requested: "Booking Requested", assigned: "Driver Assigned", confirmed: "Booking Confirmed",
+  picked_up: "Ride Started", completed: "Completed", cancelled: "Cancelled",
 };
 
 export function whatsappLink(booking, assignment) {
@@ -68,7 +46,7 @@ export function whatsappLink(booking, assignment) {
     "Payment: Cash",
     ...(loading ? [`Loading: ${loading.type}, ${loading.weightKg} kg, helper ${loading.helper ? "required" : "not required"}. ${loading.description}`] : []),
     `Additional instructions: ${trip.instructions || "None"}`,
-    "Please confirm your availability with TownNeed.",
+    "Please call the customer and confirm the booking and pickup location before proceeding to the pickup point.",
   ];
   const message = lines.join("\n");
   return { message, url: `https://wa.me/${number}?text=${encodeURIComponent(message)}` };

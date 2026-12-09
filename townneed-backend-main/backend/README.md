@@ -54,15 +54,20 @@ The server listens on `http://localhost:4000` by default.
 
 ### Environment
 
-Set these in the backend environment for staging. Keep both secrets server-side.
+Set these in the backend environment for staging. Keep secret values server-side.
 
 | Variable | Purpose |
 | --- | --- |
-| `TRANSPORT_SESSION_SECRET` | Separate random secret of at least 32 characters used to hash one-time codes and sign verified transport sessions |
+| `TRANSPORT_SESSION_SECRET` | Separate random secret of at least 32 characters used to sign fare quotes |
 | `OPENROUTESERVICE_API_KEY` | Hosted OpenRouteService key for search, reverse geocoding, and road routing |
 | `TRANSPORT_QUOTE_TTL_SECONDS` | Optional fare quote lifetime. Defaults to 300 seconds |
 | `TRANSPORT_MAP_DAILY_BUDGET` | Combined rolling 24-hour upstream map budget. Defaults to 800 and accepts values from 1 to 800 |
-| `OPENROUTESERVICE_BASE_URL` | Optional backend provider URL. Defaults to the hosted ORS API |
+| `OPENROUTESERVICE_BASE_URL` | Optional backend provider host. Defaults to `https://api.heigit.org` |
+| `OPENROUTESERVICE_GEOCODING_BASE_URL` | Optional geocoding base. HeiGIT default is `https://api.heigit.org/pelias/v1` |
+| `OPENROUTESERVICE_DIRECTIONS_BASE_URL` | Optional directions base. HeiGIT default is `https://api.heigit.org/openrouteservice` |
+| `TRANSPORT_MAP_REQUESTS_PER_MINUTE` | Optional customer request limit for location/route/fare endpoints. Defaults to 30 |
+| `TRANSPORT_MAP_UPSTREAM_REQUESTS_PER_MINUTE` | Optional upstream provider request limit. Defaults to 12 |
+| `TRANSPORT_MAP_CACHE_ENTRIES` and `TRANSPORT_MAP_CACHE_TTL_SECONDS` | Optional duplicate-request cache size and lifetime. Defaults to 200 entries and 300 seconds |
 | `OPENROUTESERVICE_ROUTING_PROFILE` | Optional driving profile. Defaults to `driving-car` |
 | `NEXT_PUBLIC_TRANSPORT_TILE_URL` and `NEXT_PUBLIC_TRANSPORT_TILE_ATTRIBUTION` | Optional frontend build variables for a different OSM-compatible tile provider |
 
@@ -103,13 +108,11 @@ on startup.
    In Transport Management, select the same vendor, add its vehicle, and review
    applicable driver licence and vehicle documentation before marking each as
    verified. Configure actual capacity on the registered vehicle.
-4. Customers can select locations, see vehicle options, and review fare quotes
-   before signing in. On confirming the booking or opening private bookings,
-   customers use their TownNeed phone number. Staff call back on the registered
-   number and read the one-time code generated in Transport Bookings. Codes expire
-   after ten minutes and allow five attempts. The verified session is tied to the
-   signed-in account and lasts up to eight hours in the same browser tab.
-5. The customer confirms the reviewed fare as a cash booking.
+4. Customers select pickup and drop locations, see available vehicles and fares,
+   enter only their name and phone when not already signed in, and confirm a cash
+   booking directly. The driver calls the customer to confirm the booking and
+   pickup location.
+5. The customer can see the request immediately in My Transport Bookings.
    In Transport Bookings, assign an eligible vendor and vehicle, review the
    WhatsApp text, and open WhatsApp for manual sending. After a WhatsApp reply
    or phone call, record acceptance. Use the same detail screen to record
@@ -121,12 +124,12 @@ on startup.
 
 | API group | Endpoints |
 | --- | --- |
-| Public location and previews | `GET /api/v1/transport/cities`, `GET /service-area`, `GET /locations/search`, `GET /locations/reverse`, `POST /validate-area`, `POST /route`, `POST /vehicle-estimates`, `POST /fare-estimate` under the transport prefix |
-| Customer | `POST /api/v1/transport/verification` exchanges a code using the existing account session. Subsequent `POST /bookings`, `GET /bookings`, `GET /bookings/:id`, and `POST /bookings/:id/cancel` under the transport prefix require the existing account token plus `X-TownNeed-Transport-Session` |
+| Public location and previews | `GET /api/v1/transport/cities`, `GET /service-area`, `GET /locations/autocomplete`, `GET /locations/search`, `GET /locations/reverse`, `POST /validate-area`, `POST /route`, `POST /vehicle-estimates`, `POST /fare-estimate` under the transport prefix |
+| Customer | Transport booking uses the existing TownNeed customer session. `POST /bookings`, `GET /bookings`, `GET /bookings/:id`, and `POST /bookings/:id/cancel` under the transport prefix require the normal customer auth token; no transport OTP or secondary verification is used. |
 | Admin configuration | Under `/api/v1/admin/transport`, use `GET /configuration`, `PUT /categories/:id/booking-type`, `PUT /vehicle-types/:subcategoryId`, `PUT /service-areas/:cityKey`, and the city vehicle and fare routes. Existing vendor IDs are used by `GET /vendors`, `PUT /vendors/:id/verification`, `POST /vendors/:id/vehicles`, and `PATCH /vehicles/:id/verification` |
-| Admin dispatch | Under `/api/v1/admin/transport`, use `POST /verification-codes`, `GET /dashboard`, `GET /bookings`, `GET /bookings/:id`, `GET /bookings/:id/candidates`, and `POST /bookings/:id/actions`. Actions carry the current booking version and assignment ID when applicable |
+| Admin dispatch | Under `/api/v1/admin/transport`, use `GET /dashboard`, `GET /bookings`, `GET /bookings/:id`, `GET /bookings/:id/candidates`, and `POST /bookings/:id/actions`. Actions carry the current booking version and assignment ID when applicable. Driver confirmation is recorded manually after the WhatsApp/phone call. |
 
-Anonymous fare quotes are signed and stored only when a verified customer books.
+Anonymous fare quotes are signed and stored only when an authenticated customer books.
 Send the quote ID and its signed quote token to the booking endpoint.
 
 Public location, route, vehicle and fare endpoints share a 30-request-per-minute

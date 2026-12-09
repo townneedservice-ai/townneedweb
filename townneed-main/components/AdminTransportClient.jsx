@@ -1,13 +1,18 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import dynamic from "next/dynamic";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { AdminShell } from "@/components/AdminShell";
 import { apiJson } from "@/lib/api";
 
 const base = "/api/v1/admin/transport";
 const control = "w-full rounded-xl border border-tn-border bg-white px-3 py-2.5";
 const card = "rounded-2xl border border-tn-border bg-white p-5";
+const TransportAreaMap = dynamic(() => import("./TransportAreaMap"), {
+  ssr: false,
+  loading: () => <div className="grid h-64 place-items-center rounded-lg bg-slate-100 text-sm text-tn-muted" role="status">Loading boundary map…</div>,
+});
 
 function Field({ label, name, value, options, type = "text", required = false }) {
   return (
@@ -32,7 +37,7 @@ function Check({ name, children, checked }) {
   return <label className="flex items-center gap-2 text-sm"><input name={name} type="checkbox" defaultChecked={checked} />{children}</label>;
 }
 
-function ConfigForm({ title, onSave, children }) {
+function ConfigForm({ title, onSave, children, submitLabel = "Save" }) {
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState(false);
@@ -94,6 +99,113 @@ function VerificationForm({ title, record, path, save, children }) {
   );
 }
 
+function ServiceAreaForm({ cityKey, area, save }) {
+  const [boundaryText, setBoundaryText] = useState(() => JSON.stringify(area?.boundary || {}, null, 2));
+  const [mapMessage, setMapMessage] = useState("");
+  const draftBoundary = useMemo(() => {
+    try {
+      const parsed = JSON.parse(boundaryText);
+      if (parsed?.type === "Polygon" && Array.isArray(parsed.coordinates)) return parsed;
+    } catch {
+      // Keep the last valid boundary visible while the JSON is being edited.
+    }
+    return area?.boundary;
+  }, [area?.boundary, boundaryText]);
+
+  useEffect(() => {
+    setBoundaryText(JSON.stringify(area?.boundary || {}, null, 2));
+    setMapMessage("");
+  }, [cityKey, area?.boundary]);
+
+  function validateBoundary(value) {
+    const ring = value?.type === "Polygon" ? value.coordinates?.[0] : null;
+    if (!Array.isArray(ring) || ring.length < 4 || JSON.stringify(ring[0]) !== JSON.stringify(ring[ring.length - 1])) {
+      throw new Error("Draw a closed polygon with at least three boundary points.");
+    }
+    if (ring.some((point) => !Array.isArray(point) || point.length !== 2 || !Number.isFinite(Number(point[0])) || !Number.isFinite(Number(point[1])))) {
+      throw new Error("Every boundary point must be [longitude, latitude].");
+    }
+    if (ring.some(([longitude, latitude]) => Number(longitude) < -180 || Number(longitude) > 180 || Number(latitude) < -90 || Number(latitude) > 90)) {
+      throw new Error("Boundary coordinates must use valid longitude and latitude ranges.");
+    }
+    return value;
+  }
+
+  return (
+    <ConfigForm title="Service area — Save Service Area" submitLabel="Save Service Area" onSave={(form) => save(`/service-areas/${encodeURIComponent(cityKey)}`, {
+      boundary: validateBoundary(JSON.parse(boundaryText)), active: form.has("active"),
+    })}>
+      <TransportAreaMap cityKey={cityKey} boundary={draftBoundary} onApply={(value) => {
+        setBoundaryText(JSON.stringify(value, null, 2));
+        setMapMessage("Map boundary applied to draft. Review it and click Save.");
+      }} />
+      {mapMessage && <p role="status" className="text-sm text-tn-green-deep">{mapMessage}</p>}
+      <details className="rounded-xl border border-tn-border bg-slate-50 p-3">
+        <summary className="cursor-pointer text-sm font-semibold">Advanced Settings: GeoJSON polygon</summary>
+        <label className="mt-3 grid gap-1.5 text-sm font-medium">GeoJSON polygon (longitude, latitude)
+          <textarea name="boundary" required value={boundaryText} onChange={(event) => setBoundaryText(event.target.value)} rows={6} className={control} />
+        </label>
+      </details>
+      <Check name="active" checked={area?.active}>Enable service area</Check>
+    </ConfigForm>
+  );
+}
+
+const money = (minor = 0, currency = "INR") => new Intl.NumberFormat("en-IN", { style: "currency", currency }).format(Number(minor || 0) / 100);
+const rupees = (minor = 0) => (Number(minor || 0) / 100).toFixed(2);
+
+function FareSettings({ config, labelFor, save }) {
+  const areas = config.serviceAreas ?? [];
+  const types = config.vehicleTypes ?? [];
+  const rows = areas.flatMap((area) => area.options.map((option) => ({ cityKey: area.cityKey, vehicleTypeId: option.vehicleTypeId, fare: option.fareRule })));
+  const [cityKey, setCityKey] = useState("");
+  const [vehicleTypeId, setVehicleTypeId] = useState("");
+  const [form, setForm] = useState({ start: "0", perKm: "0", minimum: "0", helper: "0", currency: "INR", active: true, extras: "[]" });
+  const [distance, setDistance] = useState("8");
+  const [includeHelper, setIncludeHelper] = useState(false);
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  const selectedType = types.find((type) => String(type.id) === String(vehicleTypeId));
+
+  function optionFor(nextCity, nextType) {
+    return areas.find((area) => area.cityKey === nextCity)?.options.find((option) => String(option.vehicleTypeId) === String(nextType));
+  }
+
+  function selectFare(nextCity, nextType) {
+    const fare = optionFor(nextCity, nextType)?.fareRule;
+    setCityKey(nextCity); setVehicleTypeId(String(nextType || ""));
+    setForm({ start: rupees(fare?.startingMinor), perKm: rupees(fare?.perKmMinor), minimum: rupees(fare?.minimumMinor), helper: rupees(fare?.helperMinor), currency: fare?.currency || "INR", active: fare?.active ?? true, extras: JSON.stringify(fare?.otherCharges || [], null, 2) });
+    setIncludeHelper(false); setMessage(""); setError("");
+  }
+
+  useEffect(() => { if (!cityKey && rows[0]) selectFare(rows[0].cityKey, rows[0].vehicleTypeId); }, [rows.length]);
+  function change(name, value) { setForm((current) => ({ ...current, [name]: value })); setMessage(""); setError(""); }
+  function minor(value, label) { const amount = Number(value); if (!Number.isFinite(amount) || amount < 0) throw new Error(`${label} must be zero or greater.`); return Math.round(amount * 100); }
+  function previewFare() {
+    const start = Number(form.start) || 0; const perKm = Number(form.perKm) || 0; const minimum = Number(form.minimum) || 0;
+    const helper = selectedType?.requiresGoods && includeHelper ? Number(form.helper) || 0 : 0;
+    let extras = 0; try { extras = JSON.parse(form.extras || "[]").reduce((sum, item) => sum + Number(item.amountMinor || 0) / 100, 0); } catch { /* backend validates JSON on save */ }
+    const distanceCharge = perKm * Math.max(0, Number(distance) || 0); const base = Math.max(minimum, start + distanceCharge);
+    return { distanceCharge, adjustment: Math.max(0, minimum - start - distanceCharge), helper, total: base + helper + extras };
+  }
+  async function submit(event) {
+    event.preventDefault(); if (!cityKey || !vehicleTypeId) return;
+    try {
+      const values = { startingMinor: minor(form.start, "Starting fare"), perKmMinor: minor(form.perKm, "Per-km rate"), minimumMinor: minor(form.minimum, "Minimum fare"), helperMinor: selectedType?.requiresGoods ? minor(form.helper, "Helper charge") : 0, otherCharges: JSON.parse(form.extras || "[]"), currency: form.currency, active: Boolean(form.active) };
+      if (!optionFor(cityKey, vehicleTypeId)) await save(`/service-areas/${encodeURIComponent(cityKey)}/vehicles/${vehicleTypeId}`, { active: true });
+      await save(`/service-areas/${encodeURIComponent(cityKey)}/vehicles/${vehicleTypeId}/fare`, values); setMessage("Fare settings saved successfully.");
+    } catch (failure) { setError(failure.message); }
+  }
+  const preview = previewFare();
+  return (
+    <section className={`${card} lg:col-span-2`}>
+      <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-lg font-bold text-tn-blue-deep">Fare Settings</h2><p className="mt-1 text-sm text-tn-muted">Manage city-wise fares in rupees. Backend stores paise and calculates the final quote.</p></div><span className="rounded-full bg-tn-blue/10 px-3 py-1 text-xs font-semibold text-tn-blue">Dynamic pricing</span></div>
+      <div className="mt-4 overflow-x-auto rounded-xl border border-tn-border"><table className="w-full min-w-[900px] text-left text-sm"><thead className="bg-slate-50"><tr>{["City", "Vehicle Type", "Starting Fare", "Per KM", "Minimum Fare", "Helper", "Status", "Last Updated", ""].map((heading) => <th key={heading} className="px-3 py-2 font-semibold">{heading}</th>)}</tr></thead><tbody>{rows.map((row) => <tr key={`${row.cityKey}-${row.vehicleTypeId}`} className="border-t border-tn-border"><td className="px-3 py-2">{config.cities.find((city) => city.key === row.cityKey)?.name || row.cityKey}</td><td className="px-3 py-2">{labelFor(types.find((type) => type.id === row.vehicleTypeId)?.subcategoryId)}</td><td className="px-3 py-2">{money(row.fare?.startingMinor)}</td><td className="px-3 py-2">{money(row.fare?.perKmMinor)}</td><td className="px-3 py-2">{money(row.fare?.minimumMinor)}</td><td className="px-3 py-2">{money(row.fare?.helperMinor)}</td><td className="px-3 py-2">{row.fare?.active ? "Active" : "Inactive"}</td><td className="px-3 py-2">{row.fare?.updatedAt ? new Date(row.fare.updatedAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }) : "Not configured"}</td><td className="px-3 py-2"><button type="button" className="font-semibold text-tn-blue" onClick={() => selectFare(row.cityKey, row.vehicleTypeId)}>Edit</button></td></tr>)}{rows.length === 0 && <tr><td colSpan="9" className="px-3 py-5 text-center text-tn-muted">No city vehicle options configured yet.</td></tr>}</tbody></table></div>
+      <form onSubmit={submit} className="mt-5 grid gap-4 rounded-xl border border-tn-border bg-slate-50 p-4"><div className="grid gap-3 sm:grid-cols-2"><label className="grid gap-1 text-sm font-semibold">Service city<select className={control} value={cityKey} onChange={(event) => selectFare(event.target.value, vehicleTypeId)} required><option value="">Select city</option>{areas.map((area) => <option key={area.cityKey} value={area.cityKey}>{config.cities.find((city) => city.key === area.cityKey)?.name || area.cityKey}</option>)}</select></label><label className="grid gap-1 text-sm font-semibold">Vehicle type<select className={control} value={vehicleTypeId} onChange={(event) => selectFare(cityKey, event.target.value)} required><option value="">Select vehicle</option>{types.map((type) => <option key={type.id} value={type.id}>{labelFor(type.subcategoryId)}</option>)}</select></label></div><div className="grid gap-3 sm:grid-cols-4"><label className="grid gap-1 text-sm font-semibold">Starting fare (₹)<input className={control} type="number" min="0" step="0.01" value={form.start} onChange={(event) => change("start", event.target.value)} required /></label><label className="grid gap-1 text-sm font-semibold">Per KM rate (₹)<input className={control} type="number" min="0" step="0.01" value={form.perKm} onChange={(event) => change("perKm", event.target.value)} required /></label><label className="grid gap-1 text-sm font-semibold">Minimum fare (₹)<input className={control} type="number" min="0" step="0.01" value={form.minimum} onChange={(event) => change("minimum", event.target.value)} required /></label><label className="grid gap-1 text-sm font-semibold">Helper charge (₹)<input className={control} type="number" min="0" step="0.01" value={form.helper} onChange={(event) => change("helper", event.target.value)} required /></label></div><div className="grid gap-3 sm:grid-cols-3"><label className="grid gap-1 text-sm font-semibold">Currency<input className={control} value={form.currency} maxLength="3" onChange={(event) => change("currency", event.target.value.toUpperCase())} required /></label><label className="grid gap-1 text-sm font-semibold">Extra charges JSON (paise)<textarea className={control} rows="2" value={form.extras} onChange={(event) => change("extras", event.target.value)} /></label><label className="flex items-center gap-2 pt-6 text-sm font-semibold"><input type="checkbox" checked={form.active} onChange={(event) => change("active", event.target.checked)} /> Active fare</label></div>{selectedType?.requiresGoods && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={includeHelper} onChange={(event) => setIncludeHelper(event.target.checked)} /> Include helper in preview</label>}<div className="grid gap-3 rounded-xl border border-tn-blue/20 bg-white p-3"><div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-bold">Fare preview</h3><label className="text-sm">Sample distance (km)<input className="ml-2 w-24 rounded-lg border border-tn-border px-2 py-1" type="number" min="0" step="0.01" value={distance} onChange={(event) => setDistance(event.target.value)} /></label></div><div className="grid gap-1 text-sm sm:grid-cols-4"><span>Starting: <strong>{money(Math.round(Math.max(0, Number(form.start) || 0) * 100))}</strong></span><span>Distance: <strong>{money(Math.round(preview.distanceCharge * 100))}</strong></span><span>Minimum adjustment: <strong>{money(Math.round(preview.adjustment * 100))}</strong></span><span>Helper: <strong>{money(Math.round(preview.helper * 100))}</strong></span></div><p className="border-t border-tn-border pt-2 text-lg font-bold">Final estimated fare: {money(Math.round(preview.total * 100))}</p></div><button type="submit" className="tn-btn tn-btn-primary w-fit">Save Changes</button>{message && <p role="status" className="text-sm text-tn-green-deep">{message}</p>}{error && <p role="alert" className="text-sm text-red-700">{error}</p>}</form>
+    </section>
+  );
+}
+
 export function AdminTransportClient() {
   const [config, setConfig] = useState(null);
   const [vendors, setVendors] = useState([]);
@@ -139,7 +251,6 @@ export function AdminTransportClient() {
   const area = config?.serviceAreas.find((item) => item.cityKey === cityKey);
   const type = vehicleTypes.find((item) => String(item.subcategoryId) === subcategoryId);
   const option = area?.options.find((item) => item.vehicleTypeId === type?.id);
-  const fare = option?.fareRule;
   const vendor = transportVendors.find((item) => String(item.id) === vendorId);
   const cityPath = `/service-areas/${encodeURIComponent(cityKey)}`;
   const vehiclePath = `${cityPath}/vehicles/${type?.id}`;
@@ -184,13 +295,8 @@ export function AdminTransportClient() {
               </label>
             </div>
           </div>
-          {cityKey && <ConfigForm key={cityKey} title="Service area" onSave={(form) => save(cityPath, {
-            boundary: readJson(form, "boundary"), active: form.has("active"),
-          })}>
-            <Field name="boundary" label="GeoJSON polygon (longitude, latitude)" type="textarea" required
-              value={area && JSON.stringify(area.boundary, null, 2)} />
-            <Check name="active" checked={area?.active}>Enable service area</Check>
-          </ConfigForm>}
+          {cityKey && <ServiceAreaForm key={cityKey} cityKey={cityKey} area={area} save={save} />}
+          <FareSettings config={config} labelFor={labelFor} save={save} />
           {subcategoryId && <ConfigForm key={subcategoryId} title="Vehicle type" onSave={(form) => save(
             `/vehicle-types/${subcategoryId}`, {
               description: form.get("description"), image: form.get("image"),
@@ -209,20 +315,6 @@ export function AdminTransportClient() {
             active: form.has("active"),
           })}>
             <Check name="active" checked={option?.active}>Enable this vehicle in the selected city</Check>
-          </ConfigForm>}
-          {option && <ConfigForm key={`${vehiclePath}/fare`} title="Fare settings" onSave={(form) => save(`${vehiclePath}/fare`, {
-            startingMinor: Number(form.get("start")), perKmMinor: Number(form.get("perKm")),
-            minimumMinor: Number(form.get("minimum")), helperMinor: Number(form.get("helper")),
-            otherCharges: readJson(form, "extras", []), currency: form.get("currency"), active: form.has("active"),
-          })}>
-            <Field name="start" label="Starting fare (paise)" type="number" value={fare?.startingMinor} required />
-            <Field name="perKm" label="Per-km fare (paise)" type="number" value={fare?.perKmMinor} required />
-            <Field name="minimum" label="Minimum fare (paise)" type="number" value={fare?.minimumMinor} required />
-            <Field name="helper" label="Helper charge (paise)" type="number" value={fare?.helperMinor ?? 0} required />
-            <Field name="extras" label="Additional charges JSON (label, amountMinor)" type="textarea"
-              value={fare && JSON.stringify(fare.otherCharges, null, 2)} />
-            <Field name="currency" label="Currency code" value={fare?.currency ?? "INR"} required />
-            <Check name="active" checked={fare?.active}>Enable fare rule</Check>
           </ConfigForm>}
           <div className={card}>
             <h2 className="mb-4 text-lg font-bold text-tn-blue-deep">Existing transport vendor</h2>

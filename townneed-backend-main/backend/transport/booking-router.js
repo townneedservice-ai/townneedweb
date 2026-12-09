@@ -1,5 +1,5 @@
 const { Router } = require("express");
-const { createHmac, randomInt, randomUUID, timingSafeEqual } = require("node:crypto");
+const { createHmac, randomUUID } = require("node:crypto");
 const { getAuthSession, signJwt, verifyJwt } = require("../auth");
 const { activeServiceArea, validateTrip } = require("./location-router");
 const { TransportRequestError } = require("./openrouteservice");
@@ -26,12 +26,8 @@ function positive(value, label) {
 
 function secret() {
   const value = process.env.TRANSPORT_SESSION_SECRET;
-  if (!value || value.length < 32) reject("Transport phone verification is temporarily unavailable.", 503);
+  if (!value || value.length < 32) reject("Transport fare quotes are temporarily unavailable.", 503);
   return value;
-}
-
-function codeHash(userId, code, key) {
-  return createHmac("sha256", key).update(`transport-code:${userId}:${code}`).digest("hex");
 }
 
 function fareQuoteKey() {
@@ -39,19 +35,10 @@ function fareQuoteKey() {
 }
 
 function customerToken(req) {
-  const session = verifyJwt(req.get("x-townneed-transport-session"), secret());
   const account = getAuthSession(req);
-  if (session?.type !== "transport-customer" || !Number.isInteger(session.userId) || session.userId !== account?.userId) {
-    reject("Verify your phone number to continue.", 401);
+  if (!Number.isInteger(account?.userId)) {
+    reject("Sign in to TownNeed to continue.", 401);
   }
-  return session;
-}
-
-async function existingAccount(db, req) {
-  const userId = getAuthSession(req)?.userId;
-  if (!Number.isInteger(userId)) reject("Sign in with your TownNeed phone number first.", 401);
-  const account = await db.userAccount.findUnique({ where: { id: userId } });
-  if (!account) reject("Account not found.", 404);
   return account;
 }
 
@@ -190,27 +177,6 @@ async function release(tx, current, reason) {
 
 function customerRouter(getRoadRoute) {
   const router = Router();
-  router.post("/verification", routeHandler(async (db, req) => {
-    const account = await existingAccount(db, req);
-    const key = secret();
-    const code = req.body?.code;
-    if (typeof code !== "string" || !/^\d{6}$/.test(code)) reject("Enter the six-digit verification code.");
-    const verified = await db.$transaction(async (tx) => {
-      const challenge = await tx.transportVerificationCode.findUnique({ where: { userId: account.id } });
-      if (!challenge || challenge.expiresAt <= new Date() || challenge.attempts >= 5) return false;
-      const where = { userId: account.id, hash: challenge.hash, expiresAt: { gt: new Date() } };
-      const attempt = await tx.transportVerificationCode.updateMany({
-        where: { ...where, attempts: { lt: 5 } }, data: { attempts: { increment: 1 } },
-      });
-      if (!attempt.count || !timingSafeEqual(Buffer.from(challenge.hash), Buffer.from(codeHash(account.id, code, key)))) {
-        return false;
-      }
-      return (await tx.transportVerificationCode.deleteMany({ where })).count === 1;
-    });
-    if (!verified) reject("Code is incorrect, expired, or no longer usable.", 401);
-    return { token: signJwt({ type: "transport-customer", userId: account.id }, key, 8 * 3600) };
-  }));
-
   router.post("/vehicle-estimates", routeHandler(async (db, req) => {
     const { cityKey, pickup, drop } = req.body ?? {};
     const area = await activeServiceArea(db, cityKey);
@@ -268,7 +234,29 @@ function customerRouter(getRoadRoute) {
             quote.trip.passengers && quote.trip.passengers > option.vehicleType.passengerCapacity) {
           reject("Vehicle capacity changed. Review another fare quote.", 409);
         }
+        const eligibleVehicle = await tx.transportVehicle.findFirst({
+          where: {
+            vehicleTypeId: quote.vehicleTypeId,
+            active: true,
+            verification: "verified",
+            passengerCapacity: quote.trip.passengers ? { gte: quote.trip.passengers } : undefined,
+            loadingCapacityKg: quote.trip.loading ? { gte: quote.trip.loading.weightKg } : undefined,
+            assignments: { none: { reservation: { isNot: null } } },
+            vendor: {
+              availabilityStatus: "available",
+              transportVerification: "verified",
+              mobileNumber: { not: null },
+              city: { equals: quote.cityKey, mode: "insensitive" },
+            },
+          },
+          select: { id: true },
+        });
+        if (!eligibleVehicle) reject("No eligible driver or vehicle is available for this city and vehicle type.", 409);
         const account = await tx.userAccount.findUniqueOrThrow({ where: { id: userId } });
+        const customerName = text(req.body?.customerName ?? account.fullName ?? "Customer", 120, "customer name");
+        if (customerName !== account.fullName) {
+          await tx.userAccount.update({ where: { id: userId }, data: { fullName: customerName } });
+        }
         if (signed) {
           await tx.transportFareQuote.create({ data: {
             id: quoteId, userId, cityKey: quote.cityKey, vehicleTypeId: quote.vehicleTypeId,
@@ -277,7 +265,7 @@ function customerRouter(getRoadRoute) {
         }
         return tx.transportBooking.create({ data: {
           userId, quoteId, cityKey: quote.cityKey, vehicleTypeId: quote.vehicleTypeId, trip: quote.trip, fare: quote.fare,
-          customerName: account.fullName, customerMobile: account.contactNumber,
+          customerName, customerMobile: account.contactNumber,
           history: { create: { toStatus: "requested", actor: `customer:${userId}`, event: "request" } },
         }, include: details });
       });
@@ -322,19 +310,6 @@ function customerRouter(getRoadRoute) {
 function adminRouter(requireAdminSession) {
   const router = Router();
   const handle = (action) => routeHandler(action, requireAdminSession);
-
-  router.post("/verification-codes", handle(async (db, req) => {
-    const key = secret();
-    const contactNumber = text(req.body?.contactNumber, 15, "customer phone number");
-    if (!/^\d{8,15}$/.test(contactNumber)) reject("Enter a valid customer phone number.");
-    const account = await db.userAccount.findUnique({ where: { contactNumber } });
-    if (!account) reject("Ask the customer to sign in to TownNeed first.", 404);
-    const code = String(randomInt(0, 1000000)).padStart(6, "0");
-    const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
-    const data = { hash: codeHash(account.id, code, key), attempts: 0, expiresAt };
-    await db.transportVerificationCode.upsert({ where: { userId: account.id }, create: { userId: account.id, ...data }, update: data });
-    return { code, expiresAt };
-  }));
 
   router.get("/dashboard", handle(async (db) => {
     const indiaOffset = 330 * 60 * 1000;

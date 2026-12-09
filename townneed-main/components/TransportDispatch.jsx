@@ -10,43 +10,6 @@ const card = "min-w-0 rounded-2xl border border-tn-border bg-white p-4";
 const actionButton = "tn-btn tn-btn-primary";
 const statusDate = (value) => new Date(value).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" });
 
-function VerificationCodes() {
-  const [code, setCode] = useState(null);
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-
-  async function issue(event) {
-    event.preventDefault();
-    const contactNumber = new FormData(event.currentTarget).get("contactNumber");
-    setBusy(true);
-    setError("");
-    setCode(null);
-    try {
-      const { data } = await transportRequest(adminTransportPath + "/verification-codes", { method: "POST", body: { contactNumber } });
-      setCode(data);
-    } catch (failure) {
-      setError(failure.message);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <section className={card}>
-      <h2 className="text-lg font-bold">Customer phone verification</h2>
-      <p className="mt-1 text-sm">Call the registered number and read the one-time code to the customer who requested it.</p>
-      <form onSubmit={issue} className="mt-3 flex flex-wrap items-end gap-2">
-        <label className="grid gap-1 text-sm">Registered customer phone
-          <input className={input} name="contactNumber" type="tel" required pattern="[0-9]{8,15}" />
-        </label>
-        <button disabled={busy} className={actionButton} type="submit">Generate phone verification code</button>
-      </form>
-      {code && <p role="status" className="mt-2">Code <strong>{code.code}</strong> · Expires {statusDate(code.expiresAt)}</p>}
-      {error && <p role="alert" className="mt-2 text-sm text-red-700">{error}</p>}
-    </section>
-  );
-}
-
 export function TransportDispatchList() {
   const [filters, setFilters] = useState({});
   const [page, setPage] = useState(1);
@@ -107,7 +70,6 @@ export function TransportDispatchList() {
             ].map(([label, value]) => <div key={label} className={card}><dt className="text-sm">{label}</dt><dd className="text-xl font-bold">{value}</dd></div>)}
           </dl>
         )}
-        <VerificationCodes />
         <form className={card} onSubmit={(event) => {
           event.preventDefault();
           setPage(1);

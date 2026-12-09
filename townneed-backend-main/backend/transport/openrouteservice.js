@@ -9,10 +9,14 @@ class TransportRequestError extends Error {
 
 const routeUnavailable = "Could not find a road route. Adjust the pickup or drop pin and try again.";
 
-function createOpenRouteService({ apiKey, baseUrl, routingProfile }, fetchProvider = fetch) {
+function createOpenRouteService({ apiKey, baseUrl, geocodingBaseUrl, directionsBaseUrl, routingProfile }, fetchProvider = fetch) {
+  const normalizedBase = baseUrl.replace(/\/+$/, "");
+  const isHeiGIT = /heigit\.org/i.test(normalizedBase);
+  const geocodeBase = (geocodingBaseUrl || (isHeiGIT ? "https://api.heigit.org/pelias/v1" : `${normalizedBase}/geocode`)).replace(/\/+$/, "");
+  const directionsBase = (directionsBaseUrl || (isHeiGIT ? "https://api.heigit.org/openrouteservice" : `${normalizedBase}/openrouteservice`)).replace(/\/+$/, "");
   async function request(path, { params, body } = {}) {
     if (!apiKey) throw new TransportRequestError("Map search and routing are temporarily unavailable.", 503);
-    const url = new URL(baseUrl.replace(/\/+$/, "") + path);
+    const url = new URL(/^https?:\/\//i.test(path) ? path : baseUrl.replace(/\/+$/, "") + path);
     if (params) url.search = new URLSearchParams(params);
     let response;
     try {
@@ -41,14 +45,24 @@ function createOpenRouteService({ apiKey, baseUrl, routingProfile }, fetchProvid
   function locations(result) {
     return (result.features ?? []).flatMap(({ geometry, properties }) =>
       isCoordinate(geometry?.coordinates) && typeof properties?.label === "string"
-        ? [{ coordinates: geometry.coordinates, address: properties.label }]
+        ? [{ coordinates: geometry.coordinates, name: typeof properties.name === "string" ? properties.name : properties.label, address: properties.label }]
         : [],
     );
   }
 
   return {
+    async autocomplete(text, bounds) {
+      return locations(await request(`${geocodeBase}/autocomplete`, {
+        params: {
+          text, size: 5,
+          "boundary.rect.min_lon": bounds.west, "boundary.rect.min_lat": bounds.south,
+          "boundary.rect.max_lon": bounds.east, "boundary.rect.max_lat": bounds.north,
+          "focus.point.lon": bounds.centerLon, "focus.point.lat": bounds.centerLat,
+        },
+      }));
+    },
     async search(text, bounds) {
-      return locations(await request("/geocode/search", {
+      return locations(await request(`${geocodeBase}/search`, {
         params: {
           text, size: 8,
           "boundary.rect.min_lon": bounds.west, "boundary.rect.min_lat": bounds.south,
@@ -57,12 +71,12 @@ function createOpenRouteService({ apiKey, baseUrl, routingProfile }, fetchProvid
       }));
     },
     async reverse([longitude, latitude]) {
-      return locations(await request("/geocode/reverse", {
+      return locations(await request(`${geocodeBase}/reverse`, {
         params: { "point.lon": longitude, "point.lat": latitude, size: 1 },
       }))[0]?.address ?? null;
     },
     async route(pickup, drop) {
-      const result = await request(`/v2/directions/${encodeURIComponent(routingProfile)}/geojson`, {
+      const result = await request(`${directionsBase}/v2/directions/${encodeURIComponent(routingProfile)}/geojson`, {
         body: { coordinates: [pickup, drop], instructions: false },
       });
       const { geometry, properties } = result.features?.[0] ?? {};

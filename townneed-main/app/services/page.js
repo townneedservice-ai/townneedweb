@@ -50,7 +50,10 @@ function ServiceCard({ item, categoryIconMap, city }) {
     serviceId: String(item.id),
     city,
   });
-  const bookingHref = item.bookingType === "transport"
+  const isTransportService = item.bookingType === "transport"
+    || item.categoryLabel === "Transport Services"
+    || Boolean(item.transportSubcategoryId);
+  const bookingHref = isTransportService
     ? "/transport" + (item.transportSubcategoryId ? `?subcategory=${item.transportSubcategoryId}` : "")
     : `/booking?${bookingParams}`;
   const photoSrc = item.image || categoryImages[item.categoryLabel];
