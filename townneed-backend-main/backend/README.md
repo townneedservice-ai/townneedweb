@@ -59,17 +59,10 @@ Set these in the backend environment for staging. Keep secret values server-side
 | Variable | Purpose |
 | --- | --- |
 | `TRANSPORT_SESSION_SECRET` | Separate random secret of at least 32 characters used to sign fare quotes |
-| `OPENROUTESERVICE_API_KEY` | Hosted OpenRouteService key for search, reverse geocoding, and road routing |
 | `TRANSPORT_QUOTE_TTL_SECONDS` | Optional fare quote lifetime. Defaults to 300 seconds |
 | `TRANSPORT_MAP_DAILY_BUDGET` | Combined rolling 24-hour upstream map budget. Defaults to 800 and accepts values from 1 to 800 |
-| `OPENROUTESERVICE_BASE_URL` | Optional backend provider host. Defaults to `https://api.heigit.org` |
-| `OPENROUTESERVICE_GEOCODING_BASE_URL` | Optional geocoding base. HeiGIT default is `https://api.heigit.org/pelias/v1` |
-| `OPENROUTESERVICE_DIRECTIONS_BASE_URL` | Optional directions base. HeiGIT default is `https://api.heigit.org/openrouteservice` |
 | `TRANSPORT_MAP_REQUESTS_PER_MINUTE` | Optional customer request limit for location/route/fare endpoints. Defaults to 30 |
 | `TRANSPORT_MAP_UPSTREAM_REQUESTS_PER_MINUTE` | Optional upstream provider request limit. Defaults to 12 |
-| `TRANSPORT_MAP_CACHE_ENTRIES` and `TRANSPORT_MAP_CACHE_TTL_SECONDS` | Optional duplicate-request cache size and lifetime. Defaults to 200 entries and 300 seconds |
-| `OPENROUTESERVICE_ROUTING_PROFILE` | Optional driving profile. Defaults to `driving-car` |
-| `NEXT_PUBLIC_TRANSPORT_TILE_URL` and `NEXT_PUBLIC_TRANSPORT_TILE_ATTRIBUTION` | Optional frontend build variables for a different OSM-compatible tile provider |
 
 ### Database and rollout
 
@@ -124,7 +117,7 @@ on startup.
 
 | API group | Endpoints |
 | --- | --- |
-| Public location and previews | `GET /api/v1/transport/cities`, `GET /service-area`, `GET /locations/autocomplete`, `GET /locations/search`, `GET /locations/reverse`, `POST /validate-area`, `POST /route`, `POST /vehicle-estimates`, `POST /fare-estimate` under the transport prefix |
+| Public location and previews | `GET /api/v1/transport/cities`, `GET /service-area`, `GET /locations/autocomplete`, `GET /locations/reverse`, `POST /route`, `POST /vehicle-estimates`, `POST /fare-estimate` under the transport prefix |
 | Customer | Transport booking uses the existing TownNeed customer session. `POST /bookings`, `GET /bookings`, `GET /bookings/:id`, and `POST /bookings/:id/cancel` under the transport prefix require the normal customer auth token; no transport OTP or secondary verification is used. |
 | Admin configuration | Under `/api/v1/admin/transport`, use `GET /configuration`, `PUT /categories/:id/booking-type`, `PUT /vehicle-types/:subcategoryId`, `PUT /service-areas/:cityKey`, and the city vehicle and fare routes. Existing vendor IDs are used by `GET /vendors`, `PUT /vendors/:id/verification`, `POST /vendors/:id/vehicles`, and `PATCH /vehicles/:id/verification` |
 | Admin dispatch | Under `/api/v1/admin/transport`, use `GET /dashboard`, `GET /bookings`, `GET /bookings/:id`, `GET /bookings/:id/candidates`, and `POST /bookings/:id/actions`. Actions carry the current booking version and assignment ID when applicable. Driver confirmation is recorded manually after the WhatsApp/phone call. |
@@ -135,10 +128,10 @@ Send the quote ID and its signed quote token to the booking endpoint.
 Public location, route, vehicle and fare endpoints share a 30-request-per-minute
 limit per client address. Upstream requests also have a per-address limit of
 12 per minute, a shared rolling limit of 35 per minute, and a combined rolling
-24-hour budget. Cache hits and simultaneous identical requests reuse upstream
+24-hour budget. Simultaneous identical requests reuse upstream
 work. Counts are per backend process and reset on restart. Behind a reverse
 proxy without trusted proxy configuration, clients share its per-address limits.
-Use a dedicated ORS key for this single-backend budget.
+Use the dedicated Google server key for this single-backend budget.
 
 A fare quote is single-use for booking creation. Retrying the same quote returns
 the same booking. WhatsApp Click-to-Chat is a browser link and has no booking
@@ -156,3 +149,44 @@ fixture and exercises the actual Express API, PostgreSQL, and Next.js screens
 without contacting ORS or sending any WhatsApp messages. Test rows remain in the
 disposable database. Set `TOWNNEED_TRANSPORT_SCREENSHOTS_DIR` to save sample
 desktop and mobile screens rendered with test booking data.
+
+## Google Maps local verification
+
+Transport maps use Google. Set the two restricted keys and restart both local processes.
+
+- Backend `.env`: a restricted
+  `GOOGLE_MAPS_API_KEY`, and `TRANSPORT_SESSION_SECRET`.
+- Frontend `.env.local`: a
+  browser-restricted `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` that permits the local
+  origin. The server key belongs in the backend environment only.
+- Test the customer map and admin boundary editor, plus a real pickup-to-drop
+  route for an enabled city. The boundary editor applies changes to a draft.
+  Existing saved polygons update only when an admin saves the form.
+
+The backend requests Google Places Autocomplete and Place Details, Geocoding,
+and standard traffic-unaware Routes. Place Details terminates the autocomplete
+session. The signed short-lived route summary lets fare previews and fare quotes
+reuse the same measured route. Google results are not cached across completed requests.
+Google polylines and autocomplete suggestions are transient. Bookings continue
+to retain confirmed pickup and drop data and fare audit information. Review
+Google's applicable storage and attribution terms for those records before
+production rollout.
+
+The Google backend enforces rolling 24-hour operation limits using
+`GOOGLE_MAPS_AUTOCOMPLETE_DAILY_LIMIT` (200),
+`GOOGLE_MAPS_DETAILS_DAILY_LIMIT` (50),
+`GOOGLE_MAPS_GEOCODING_DAILY_LIMIT` (50) and
+`GOOGLE_MAPS_ROUTES_DAILY_LIMIT` (50).
+`GOOGLE_MAPS_MAP_LOAD_DAILY_LIMIT` (100) applies to TownNeed's map loader,
+not requests made independently with the browser key. Counts are per process,
+reset on restart, and are not Google Cloud quotas or a billing guarantee.
+
+The backend Google contract tests run with
+`node --test tests/google-transport.test.cjs` from `townneed-backend-main`. The Google-mode browser fixture runs with
+`node tests/transport-google.cjs` from `townneed-main` and intercepts the SDK
+and application API traffic. It requires no Google account or API credentials.
+For a dual-stack local machine whose Google key allowlists only its IPv4 address,
+launch Node with `--dns-result-order=ipv4first --no-network-family-autoselection`.
+For rollback, restore the pre-change Git checkpoint `9b74afd` or the local
+pre-cleanup source checkpoint, reinstall the corresponding locked dependencies,
+and restart both processes. The database schema is unchanged.

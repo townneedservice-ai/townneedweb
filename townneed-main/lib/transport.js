@@ -18,7 +18,7 @@ export function tripAddress(address, landmark, point) {
 }
 
 export function mapPinUrl([longitude, latitude]) {
-  return `https://www.openstreetmap.org/?mlat=${latitude}&mlon=${longitude}#map=17/${latitude}/${longitude}`;
+  return "https://www.google.com/maps/search/?" + new URLSearchParams({ api: "1", query: `${latitude},${longitude}` });
 }
 
 export const statusLabels = {

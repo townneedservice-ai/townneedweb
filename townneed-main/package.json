@@ -9,7 +9,6 @@
     "test:transport": "node tests/transport-v1.cjs"
   },
   "dependencies": {
-    "leaflet": "^1.9.4",
     "lucide-react": "^1.28.0",
     "next": "^15.4.2",
     "react": "^19.1.0",

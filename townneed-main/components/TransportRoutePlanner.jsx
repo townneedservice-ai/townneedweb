@@ -8,8 +8,6 @@ import { readServiceCity, SERVICE_CITY_CHANGED } from "@/lib/service-city";
 
 const base = "/api/v1/transport";
 const GoogleTransportMap = dynamic(() => import("./GoogleTransportMap"), { ssr: false, loading: () => <div className="h-[340px] rounded-2xl bg-slate-100 lg:h-[550px]" role="status">Loading Google map</div> });
-const googleEnabled = String(process.env.NEXT_PUBLIC_TRANSPORT_MAP_PROVIDER || "ors").toLowerCase() === "google";
-const TransportMap = dynamic(() => import("./TransportMap"), { ssr: false, loading: () => <div className="h-[340px] rounded-2xl bg-slate-100 lg:h-[550px]" role="status">Loading map…</div> });
 const inputClass = "w-full min-w-0 rounded-xl border border-tn-border bg-white px-3 py-2.5";
 const empty = { coordinates: null, address: "", landmark: "", query: "", results: [], status: "" };
 
@@ -49,11 +47,14 @@ export function TransportRoutePlanner({ preferredSubcategory = "" }) {
   const [cities, setCities] = useState([]);
   const [cityKey, setCityKey] = useState("");
   const [bounds, setBounds] = useState(null);
+  const [boundary, setBoundary] = useState(null);
   const [places, setPlaces] = useState({ pickup: empty, drop: empty });
   const [activePin, setActivePin] = useState("pickup");
   const [route, setRoute] = useState(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [routeRevision, setRouteRevision] = useState(0);
+  const [routeFailed, setRouteFailed] = useState(false);
   const placeRequests = useRef({});
   const searchTimers = useRef({});
   const searchSequence = useRef({ pickup: 0, drop: 0 });
@@ -70,10 +71,13 @@ export function TransportRoutePlanner({ preferredSubcategory = "" }) {
     searchSequence.current = { pickup: searchSequence.current.pickup + 1, drop: searchSequence.current.drop + 1 };
     setCityKey(key);
     setBounds(null);
+    setBoundary(null);
+    placeSessions.current = { pickup: null, drop: null };
     setPlaces({ pickup: empty, drop: empty });
     setActivePin("pickup");
     setRoute(null);
     setLoading(false);
+    setRouteFailed(false);
     setError("");
   }
 
@@ -101,7 +105,11 @@ export function TransportRoutePlanner({ preferredSubcategory = "" }) {
   useEffect(() => {
     if (!cityKey) return undefined;
     const controller = new AbortController();
-    getLocation("/service-area", { cityKey }, controller.signal).then(({ data }) => setBounds(data.bounds)).catch((failure) => {
+    getLocation("/service-area", { cityKey }, controller.signal).then(({ data }) => {
+      if (controller.signal.aborted) return;
+      setBounds(data.bounds);
+      setBoundary(data.boundary);
+    }).catch((failure) => {
       if (!controller.signal.aborted) setError(failure.message);
     });
     return () => controller.abort();
@@ -121,6 +129,7 @@ export function TransportRoutePlanner({ preferredSubcategory = "" }) {
     routeRequest.current?.abort();
     setRoute(null);
     setLoading(false);
+    setRouteFailed(false);
     setError("");
   }
 
@@ -173,22 +182,25 @@ export function TransportRoutePlanner({ preferredSubcategory = "" }) {
     const sequence = searchSequence.current[kind] + 1;
     searchSequence.current[kind] = sequence;
     lastSearch.current[kind] = "";
-    if (googleEnabled && !placeSessions.current[kind]) placeSessions.current[kind] = crypto.randomUUID();
+    if (!placeSessions.current[kind]) placeSessions.current[kind] = crypto.randomUUID();
     updatePlace(kind, { query: value, coordinates: null, address: "", results: [], status: "" });
     if (value.trim().length < 3 || !currentCity.current) return;
     searchTimers.current[kind] = setTimeout(() => search(kind, value.trim(), sequence), 600);
   }
 
   async function chooseSuggestion(kind, result) {
-    if (!result.placeId || !googleEnabled) return pin(kind, result.coordinates, result.address);
+    if (!result.placeId) return;
     const sessionToken = placeSessions.current[kind];
+    const controller = startPlaceRequest(kind);
+    placeSessions.current[kind] = null;
     updatePlace(kind, { results: [], status: "Loading selected location" });
     try {
-      const { data } = await getLocation("/locations/details", { cityKey: currentCity.current, placeId: result.placeId, sessionToken: sessionToken || "" });
-      placeSessions.current[kind] = null;
-      return pin(kind, data.coordinates, data.address);
+      const { data } = await getLocation("/locations/details", {
+        cityKey: currentCity.current, placeId: result.placeId, sessionToken: sessionToken || "",
+      }, controller.signal);
+      if (!controller.signal.aborted) return pin(kind, data.coordinates, data.address);
     } catch (failure) {
-      updatePlace(kind, { status: failure.message });
+      if (!controller.signal.aborted) updatePlace(kind, { status: failure.message });
     }
   }
 
@@ -204,7 +216,8 @@ export function TransportRoutePlanner({ preferredSubcategory = "" }) {
 
   useEffect(() => {
     if (!cityKey || !places.pickup.coordinates || !places.drop.coordinates) return undefined;
-    invalidateRoute();
+    setError("");
+    setRouteFailed(false);
     const controller = new AbortController();
     routeRequest.current = controller;
     setLoading(true);
@@ -215,13 +228,16 @@ export function TransportRoutePlanner({ preferredSubcategory = "" }) {
       }).then(({ data }) => {
         if (!controller.signal.aborted) setRoute(data);
       }).catch((failure) => {
-        if (!controller.signal.aborted) setError(failure.message);
+        if (!controller.signal.aborted) {
+          setError(failure.message);
+          setRouteFailed(true);
+        }
       }).finally(() => {
         if (!controller.signal.aborted) setLoading(false);
       });
     }, 300);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [cityKey, places.pickup.coordinates, places.drop.coordinates]);
+  }, [cityKey, places.pickup.coordinates, places.drop.coordinates, routeRevision]);
 
   return (
     <main className="tn-container py-8">
@@ -243,18 +259,21 @@ export function TransportRoutePlanner({ preferredSubcategory = "" }) {
           ))}
           {loading && <p role="status" className="text-sm text-tn-muted">Calculating distance and available fares…</p>}
           {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+          {routeFailed && <button type="button" className="tn-btn tn-btn-outline w-fit"
+            onClick={() => setRouteRevision((value) => value + 1)}>Retry road route</button>}
           {route && (
             <p role="status" className="font-semibold text-tn-blue-deep">
               {(route.distanceMetres / 1000).toFixed(2)} km · About {Math.ceil(route.durationSeconds / 60)} min
             </p>
           )}
           {route && <TransportCheckout key={JSON.stringify([cityKey, places.pickup.coordinates, places.drop.coordinates, places.pickup.address, places.drop.address, places.pickup.landmark, places.drop.landmark])}
-            cityKey={cityKey} places={places} route={route} preferredSubcategory={preferredSubcategory} />}
+            cityKey={cityKey} places={places} route={route} preferredSubcategory={preferredSubcategory}
+            refreshRoute={() => setRouteRevision((value) => value + 1)}
+            routeLoading={loading} />}
         </section>
         <section aria-label="Pickup and drop map" className="relative isolate min-w-0">
-          {googleEnabled ? <GoogleTransportMap bounds={bounds} pickup={places.pickup.coordinates} drop={places.drop.coordinates}
-            route={route?.geometry} activePin={activePin} onPin={pin} /> : <TransportMap bounds={bounds} pickup={places.pickup.coordinates} drop={places.drop.coordinates}
-            route={route?.geometry} activePin={activePin} onPin={pin} />}
+          <GoogleTransportMap bounds={bounds} boundary={boundary} pickup={places.pickup.coordinates} drop={places.drop.coordinates}
+            route={route?.geometry} activePin={activePin} onPin={pin} />
           <button type="button" disabled={!cityKey} className="tn-btn tn-btn-outline absolute right-3 top-3 z-[500] bg-white"
             onClick={currentLocation}>Use current location for {activePin === "pickup" ? "Pickup" : "Drop"}</button>
         </section>

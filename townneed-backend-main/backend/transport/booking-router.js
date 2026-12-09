@@ -2,7 +2,7 @@ const { Router } = require("express");
 const { createHmac, randomUUID } = require("node:crypto");
 const { getAuthSession, signJwt, verifyJwt } = require("../auth");
 const { activeServiceArea, validateTrip } = require("./location-router");
-const { TransportRequestError } = require("./openrouteservice");
+const { TransportRequestError } = require("./transport-error");
 
 const live = ["assigned", "confirmed"];
 const states = ["requested", "assigned", "confirmed", "picked_up", "completed", "cancelled"];

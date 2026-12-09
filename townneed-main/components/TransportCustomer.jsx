@@ -49,7 +49,7 @@ function FareBreakdown({ fare }) {
   ))}</dl>;
 }
 
-export function TransportCheckout({ cityKey, places, route, preferredSubcategory }) {
+export function TransportCheckout({ cityKey, places, route, preferredSubcategory, refreshRoute, routeLoading }) {
   const [vehicles, setVehicles] = useState([]);
   const [selected, setSelected] = useState("");
   const [confirmed, setConfirmed] = useState(null);
@@ -71,21 +71,28 @@ export function TransportCheckout({ cityKey, places, route, preferredSubcategory
   useEffect(() => {
     const controller = new AbortController();
     setQuote(null);
-    transportRequest(transportPath + "/vehicle-estimates", {
-      method: "POST", body: { cityKey, pickup: places.pickup.coordinates, drop: places.drop.coordinates }, signal: controller.signal,
-    }).then(({ data }) => {
-      if (controller.signal.aborted) return;
-      setVehicles(data);
-      const preferred = data.find((item) => String(item.subcategoryId) === preferredSubcategory);
-      setSelected(String(preferred?.id ?? data[0]?.id ?? ""));
-      if (!data.length) setError("Transport vehicles are currently unavailable for this city.");
-    }).catch((failure) => { if (!controller.signal.aborted) setError(failure.message); });
-    return () => controller.abort();
-  }, [cityKey, places.pickup.coordinates, places.drop.coordinates, preferredSubcategory]);
+    setError("");
+    const timer = setTimeout(() => {
+      transportRequest(transportPath + "/vehicle-estimates", {
+        method: "POST", body: { cityKey, pickup: places.pickup.coordinates, drop: places.drop.coordinates, routeToken: route?.routeToken }, signal: controller.signal,
+      }).then(({ data }) => {
+        if (controller.signal.aborted) return;
+        setVehicles(data);
+        const preferred = data.find((item) => String(item.subcategoryId) === preferredSubcategory);
+        setSelected((current) => data.some((item) => String(item.id) === current)
+          ? current : String(preferred?.id ?? data[0]?.id ?? ""));
+        if (!data.length) setError("Transport vehicles are currently unavailable for this city.");
+      }).catch((failure) => { if (!controller.signal.aborted) setError(failure.message); });
+    }, 0);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [cityKey, places.pickup.coordinates, places.drop.coordinates, preferredSubcategory, route?.routeToken]);
 
   async function submit(event) {
     event.preventDefault();
-    if (!vehicle) return;
+    if (!vehicle || routeLoading) return;
     const form = new FormData(event.currentTarget);
     const normalizedPhone = contactNumber.replace(/\D/g, "");
     if (!customerName.trim()) return setError("Enter your name.");
@@ -95,7 +102,7 @@ export function TransportCheckout({ cityKey, places, route, preferredSubcategory
     try {
       await ensureCustomerSession(normalizedPhone);
       const trip = tripPayload(vehicle, form, cityKey, places);
-      const quoteResponse = await transportRequest(transportPath + "/fare-estimate", { method: "POST", body: trip });
+      const quoteResponse = await transportRequest(transportPath + "/fare-estimate", { method: "POST", body: { ...trip, routeToken: route?.routeToken } });
       setQuote(quoteResponse.data);
       const bookingResponse = await transportRequest(transportPath + "/bookings", {
         method: "POST", body: { quoteId: quoteResponse.data.id, quoteToken: quoteResponse.data.quoteToken, customerName: customerName.trim() },
@@ -143,10 +150,12 @@ export function TransportCheckout({ cityKey, places, route, preferredSubcategory
           <div className="grid gap-2 rounded-xl border border-tn-border bg-white p-3"><p className="font-semibold">Your details</p><label className="grid gap-1 text-sm">Full name<input name="customerName" value={customerName} onChange={(event) => setCustomerName(event.target.value)} required maxLength={120} className={input} /></label><label className="grid gap-1 text-sm">Phone number<input name="contactNumber" value={contactNumber} onChange={(event) => setContactNumber(event.target.value.replace(/\D/g, "").slice(0, 15))} required inputMode="tel" className={input} /></label></div>
           <label className="grid gap-1 text-sm">Additional instructions (optional)<textarea name="instructions" maxLength={400} className={input} /></label>
           <div className="rounded-xl border border-tn-border bg-slate-50 p-3"><p className="mb-2 font-semibold">Estimated fare</p><FareBreakdown fare={quote?.fare || vehicle.preview} /><p className="mt-2 text-sm text-tn-muted">Payment method: Cash</p></div>
-          <button className={button} type="submit" disabled={busy || !vehicle}>{busy ? "Submitting booking…" : "Confirm cash booking"}</button>
+          <button className={button} type="submit" disabled={busy || routeLoading || !vehicle}>{busy ? "Submitting booking…" : "Confirm cash booking"}</button>
         </form>
       )}
       {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+      {error && refreshRoute && <button type="button" className="tn-btn tn-btn-outline w-fit"
+        disabled={busy || routeLoading} onClick={refreshRoute}>Refresh road route</button>}
       {quote && <p className="text-xs text-tn-muted">Fare is locked for this booking request and validated again before confirmation.</p>}
     </section>
   );

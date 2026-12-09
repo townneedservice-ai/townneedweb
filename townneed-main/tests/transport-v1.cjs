@@ -19,40 +19,31 @@ Object.assign(process.env, {
   CORS_ORIGIN: origin,
   JWT_SECRET: randomBytes(32).toString("hex"),
   TRANSPORT_SESSION_SECRET: randomBytes(32).toString("hex"),
-  OPENROUTESERVICE_API_KEY: "local-fixture",
+  GOOGLE_MAPS_API_KEY: "",
   TRANSPORT_MAP_DAILY_BUDGET: "8",
   TELEGRAM_BOT_TOKEN: "",
   TELEGRAM_CHAT_ID: "",
   ADMIN_EMAIL: "transport-test@example.invalid",
   ADMIN_PASSWORD: randomBytes(24).toString("hex"),
 });
+const { TransportRequestError } = require(path.join(backend, "backend/transport/transport-error"));
 let upstreamRequests = 0;
-const fixture = createServer(async (req, res) => {
-  upstreamRequests += 1;
-  res.setHeader("Content-Type", "application/json");
-  assert.equal(req.headers.authorization, "local-fixture");
-  if (req.url.startsWith("/geocode/search") || req.url.startsWith("/geocode/autocomplete")) {
-    const query = new URL(req.url, "http://localhost").searchParams.get("text");
-    const pickup = query.includes("Pickup");
-    res.end(JSON.stringify({ features: [{
-      geometry: { coordinates: pickup ? [76.2, 23.2] : [76.4, 23.4] },
-      properties: { label: pickup ? "Fixture Pickup" : "Fixture Drop" },
-    }] }));
-    return;
-  }
-  const chunks = [];
-  for await (const chunk of req) chunks.push(chunk);
-  const { coordinates } = JSON.parse(Buffer.concat(chunks));
-  if (coordinates[1][0] === 76.6) {
-    res.statusCode = 404;
-    res.end("{}");
-    return;
-  }
-  res.end(JSON.stringify({ features: [{
-    geometry: { type: "LineString", coordinates },
-    properties: { summary: { distance: 8000, duration: 600 } },
-  }] }));
-});
+const fixtureProvider = {
+  async autocomplete(query) {
+    upstreamRequests++;
+    const label = query.includes("Pickup") ? "Fixture Pickup" : "Fixture Drop";
+    return [{ placeId: label, address: label }];
+  },
+  async details(placeId) {
+    upstreamRequests++;
+    return { coordinates: placeId === "Fixture Pickup" ? [76.2, 23.2] : [76.4, 23.4], address: placeId };
+  },
+  async route(pickup, drop) {
+    upstreamRequests++;
+    if (drop[0] === 76.6) throw new TransportRequestError("Could not find a road route.", 422);
+    return { geometry: { type: "LineString", coordinates: [pickup, drop] }, distanceMetres: 8000, durationSeconds: 600 };
+  },
+};
 
 async function listen(server) {
   server.listen(0, "127.0.0.1");
@@ -61,17 +52,23 @@ async function listen(server) {
 }
 
 async function run() {
-  process.env.OPENROUTESERVICE_BASE_URL = await listen(fixture);
-  process.env.OPENROUTESERVICE_GEOCODING_BASE_URL = process.env.OPENROUTESERVICE_BASE_URL + "/geocode";
-  process.env.OPENROUTESERVICE_DIRECTIONS_BASE_URL = process.env.OPENROUTESERVICE_BASE_URL + "/openrouteservice";
   const { prisma } = require(path.join(backend, "backend/prisma"));
-  const app = require(path.join(backend, "backend/app"));
+  // Keep the established deterministic route fixture inside the test process.
+  const google = require(path.join(backend, "backend/transport/googlemaps"));
+  const createGoogleMapsProvider = google.createGoogleMapsProvider;
+  google.createGoogleMapsProvider = () => fixtureProvider;
+  let app;
+  try {
+    app = require(path.join(backend, "backend/app"));
+  } finally {
+    google.createGoogleMapsProvider = createGoogleMapsProvider;
+  }
   app.locals.prisma = prisma;
   const server = createServer(app);
   const api = await listen(server);
   const next = spawn(process.execPath, ["node_modules/next/dist/bin/next", "dev", "-H", "127.0.0.1", "-p", "3138"], {
     cwd: frontend, windowsHide: true, stdio: "inherit",
-    env: { ...process.env, NEXT_PUBLIC_API_BASE: api, NEXT_PUBLIC_SUPPORT_API_BASE: api, NEXT_DIST_DIR: ".next/transport-v1-qa" },
+    env: { ...process.env, NEXT_PUBLIC_API_BASE: api, NEXT_PUBLIC_SUPPORT_API_BASE: api, NEXT_PUBLIC_GOOGLE_MAPS_API_KEY: "", NEXT_DIST_DIR: ".next/transport-v1-qa" },
   });
 
   const prefix = "/api/v1";
@@ -155,7 +152,6 @@ async function run() {
     const customerPage = await browser.newPage();
     for (const page of [adminPage, customerPage]) page.setDefaultTimeout(15000);
     await customerPage.context().addCookies([{ name: "townneed-service-city", value: encodeURIComponent(city), url: origin }]);
-    await customerPage.route("https://tile.openstreetmap.org/**", (route) => route.abort());
     await adminPage.addInitScript((token) => sessionStorage.setItem("admin-auth", JSON.stringify({ token, user: { name: "QA Admin" } })), admin.token);
     // Start checkout anonymously.
 
@@ -191,7 +187,9 @@ async function run() {
     }
     await responsive(customerPage, "transport-checkout");
 
-    const publicQuote = (await call(transport + "/fare-estimate", { data: trial })).data;
+    const { data: signedRoute } = await call(transport + "/route", { data: trial });
+    const quotedTrip = { ...trial, routeToken: signedRoute.routeToken };
+    const publicQuote = (await call(transport + "/fare-estimate", { data: quotedTrip })).data;
     assert.equal(publicQuote.fare.totalMinor, 15600);
     assert.equal(publicQuote.customerMobile, undefined);
     assert.equal(await prisma.transportFareQuote.count({ where: { cityKey } }), 0);
@@ -219,7 +217,7 @@ async function run() {
     await call(dispatch + trip.id, { token: customer.token, status: 403 });
     await call(dispatch + trip.id + "/actions", { token: admin.token, status: 409, data: { action: "complete", version: 0 } });
 
-    const competingQuote = (await call(transport + "/fare-estimate", { token: customer.token, data: trial })).data;
+    const competingQuote = (await call(transport + "/fare-estimate", { token: customer.token, data: quotedTrip })).data;
     assert.equal(competingQuote.fare.totalMinor, 17100);
     const createdTogether = await Promise.all([1, 2].map(() =>
       call(transport + "/bookings", { token: customer.token, data: { quoteId: competingQuote.id, quoteToken: competingQuote.quoteToken, customerName: "QA Customer" } })));
@@ -250,7 +248,7 @@ async function run() {
     for (const value of [trip.id, contactNumber, "Fixture Pickup", "Fixture Drop", "8.00 km", "10 min", "₹156.00", "Payment: Cash", "Boxes", "Use the side gate"]) {
       assert.ok(message.includes(value), "Missing message field: " + value);
     }
-    assert.equal((message.match(/https:\/\/www.openstreetmap.org/g) || []).length, 2);
+    assert.equal((message.match(/https:\/\/www\.google\.com\/maps\/search/g) || []).length, 2);
     const beforeShare = (await call(dispatch + trip.id, { token: admin.token })).data;
     await adminPage.context().route("https://wa.me/**", (route) => route.abort());
     await adminPage.getByRole("link", { name: "Open WhatsApp" }).click();
@@ -297,12 +295,12 @@ async function run() {
     assert.equal(limited.status, 429);
     assert.ok(Number(limited.headers.get("retry-after")) > 0);
     assert.equal(upstreamRequests, 8);
-    await call(transport + "/fare-estimate", { data: trial });
+    await call(transport + "/fare-estimate", { data: quotedTrip });
     let cachedRateLimited = false;
     for (let attempt = 0; attempt < 31; attempt += 1) {
       const response = await fetch(api + prefix + transport + "/fare-estimate", {
         method: "POST", headers: { "Content-Type": "application/json", "X-Forwarded-For": "192.0.2." + (attempt + 1) },
-        body: JSON.stringify(trial),
+        body: JSON.stringify(quotedTrip),
       });
       if (response.status === 429) {
         assert.ok(Number(response.headers.get("retry-after")) > 0);
@@ -311,13 +309,13 @@ async function run() {
       }
       assert.equal(response.status, 200);
     }
-    assert.ok(cachedRateLimited, "Cached anonymous requests must also be rate limited");
+    assert.ok(cachedRateLimited, "Anonymous fare requests must also be rate limited");
     assert.equal(upstreamRequests, 8);
-    console.log("Transport Playwright passed: anonymous quotes, checkout verification, session reuse, rate limiting, manual dispatch, WhatsApp, private bookings, service regression, and seven widths.");
+    console.log("Transport Playwright passed: anonymous quotes, cash checkout, session reuse, rate limiting, manual dispatch, WhatsApp, private bookings, service regression, and seven widths.");
   } finally {
     if (browser) await browser.close();
     next.kill();
-    await Promise.all([server, fixture].map((item) => new Promise((resolve) => item.close(resolve))));
+    await new Promise((resolve) => server.close(resolve));
     await prisma.$disconnect();
   }
 }

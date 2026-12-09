@@ -9,7 +9,7 @@ import { apiJson } from "@/lib/api";
 const base = "/api/v1/admin/transport";
 const control = "w-full rounded-xl border border-tn-border bg-white px-3 py-2.5";
 const card = "rounded-2xl border border-tn-border bg-white p-5";
-const TransportAreaMap = dynamic(() => import("./TransportAreaMap"), {
+const TransportAreaMap = dynamic(() => import("./GoogleTransportAreaMap"), {
   ssr: false,
   loading: () => <div className="grid h-64 place-items-center rounded-lg bg-slate-100 text-sm text-tn-muted" role="status">Loading boundary map…</div>,
 });
