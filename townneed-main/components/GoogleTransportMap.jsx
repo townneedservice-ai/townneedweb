@@ -3,7 +3,7 @@
 import { useEffect, useRef } from "react";
 import { googlePoint, useGoogleMap } from "./useGoogleMap";
 
-export default function GoogleTransportMap({ bounds, boundary, pickup, drop, route, activePin, onPin }) {
+export default function GoogleTransportMap({ bounds, pickup, drop, route, activePin, onPin }) {
   const container = useRef(null);
   const current = useRef({ activePin, onPin });
   const { context, error } = useGoogleMap(container);
@@ -23,15 +23,6 @@ export default function GoogleTransportMap({ bounds, boundary, pickup, drop, rou
       context.instance.fitBounds({ north, south, east, west }, 24);
     }
   }, [context, bounds]);
-
-  useEffect(() => {
-    if (!context || !boundary?.coordinates?.[0]) return;
-    const polygon = new context.maps.Polygon({
-      map: context.instance, paths: boundary.coordinates[0].map(googlePoint),
-      fillColor: "#1459ed", fillOpacity: 0.08, strokeColor: "#1459ed", strokeWeight: 2, clickable: false,
-    });
-    return () => polygon.setMap(null);
-  }, [context, boundary]);
 
   useEffect(() => {
     if (!context) return;

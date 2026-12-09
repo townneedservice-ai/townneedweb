@@ -166,6 +166,7 @@ async function run() {
     assert.notEqual(tokens.get("Bus Stand"), tokens.get("Town Market"));
     assert.equal(calls.routes, 2);
     assert.equal(calls.estimates, 1);
+    assert.equal(await page.evaluate(() => window.__transportMapFixture.polygons.length), 0);
     assert.equal(await page.evaluate(() => window.__transportMapFixture.polylines.length), 1);
     await page.evaluate(() => {
       const marker = window.__transportMapFixture.markers.filter((item) => item.title === "Pickup" && item.map).at(-1);

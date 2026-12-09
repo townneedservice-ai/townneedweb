@@ -47,7 +47,6 @@ export function TransportRoutePlanner({ preferredSubcategory = "" }) {
   const [cities, setCities] = useState([]);
   const [cityKey, setCityKey] = useState("");
   const [bounds, setBounds] = useState(null);
-  const [boundary, setBoundary] = useState(null);
   const [places, setPlaces] = useState({ pickup: empty, drop: empty });
   const [activePin, setActivePin] = useState("pickup");
   const [route, setRoute] = useState(null);
@@ -71,7 +70,6 @@ export function TransportRoutePlanner({ preferredSubcategory = "" }) {
     searchSequence.current = { pickup: searchSequence.current.pickup + 1, drop: searchSequence.current.drop + 1 };
     setCityKey(key);
     setBounds(null);
-    setBoundary(null);
     placeSessions.current = { pickup: null, drop: null };
     setPlaces({ pickup: empty, drop: empty });
     setActivePin("pickup");
@@ -108,7 +106,6 @@ export function TransportRoutePlanner({ preferredSubcategory = "" }) {
     getLocation("/service-area", { cityKey }, controller.signal).then(({ data }) => {
       if (controller.signal.aborted) return;
       setBounds(data.bounds);
-      setBoundary(data.boundary);
     }).catch((failure) => {
       if (!controller.signal.aborted) setError(failure.message);
     });
@@ -272,7 +269,7 @@ export function TransportRoutePlanner({ preferredSubcategory = "" }) {
             routeLoading={loading} />}
         </section>
         <section aria-label="Pickup and drop map" className="relative isolate min-w-0">
-          <GoogleTransportMap bounds={bounds} boundary={boundary} pickup={places.pickup.coordinates} drop={places.drop.coordinates}
+          <GoogleTransportMap bounds={bounds} pickup={places.pickup.coordinates} drop={places.drop.coordinates}
             route={route?.geometry} activePin={activePin} onPin={pin} />
           <button type="button" disabled={!cityKey} className="tn-btn tn-btn-outline absolute right-3 top-3 z-[500] bg-white"
             onClick={currentLocation}>Use current location for {activePin === "pickup" ? "Pickup" : "Drop"}</button>
