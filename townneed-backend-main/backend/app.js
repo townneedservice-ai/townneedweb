@@ -494,6 +494,18 @@ async function buildCatalogSnapshot(prisma, req) {
   };
 }
 
+function serviceBookingConfig(service, catalog) {
+  const category = catalog.find(({ id }) => id === service.categoryId) ||
+    catalog.find((item) => item.parentId == null && item.label === service.categoryLabel);
+  const parent = catalog.find(({ id }) => id === category?.parentId);
+  const selected = category?.parentId ? category : catalog.find((item) =>
+    item.parentId === category?.id && service.subcategoryLabels?.includes(item.label));
+  return {
+    bookingType: [category, parent, selected].some((item) => item?.bookingType === "transport") ? "transport" : "service",
+    transportSubcategoryId: selected?.id ?? null,
+  };
+}
+
 function parseCategoryInput(body = {}, { partial = false } = {}) {
   const input = body || {};
   const data = {};
@@ -1487,6 +1499,9 @@ app.post("/api/v1/bookings", async (req, res, next) => {
     if (!selectedService) {
       return res.status(409).json({ error: "This service is unavailable in the selected city" });
     }
+    if (serviceBookingConfig(selectedService, await loadCategoryRows(prisma)).bookingType === "transport") {
+      return res.status(409).json({ error: "Use Transport Booking to book this service." });
+    }
     const bookingCity = vendors.find(({ id }) => id === selectedService.vendorId).city;
 
     const existingBookings = await prisma.booking.findMany({
@@ -2117,7 +2132,9 @@ app.get("/api/v1/services", async (req, res, next) => {
         )
       : bySubcategory;
 
+    const catalog = filtered.length ? await loadCategoryRows(prisma) : [];
     const data = filtered.map((service) => ({
+      ...serviceBookingConfig(service, catalog),
       id: service.id,
       categoryId: service.categoryId,
       categoryLabel: service.categoryLabel,
@@ -2901,6 +2918,12 @@ app.get("/api/v1/admin/reports/bookings", async (req, res, next) => {
     next(error);
   }
 });
+
+app.use("/api/v1/admin/transport", require("./transport/config-router").createTransportConfigRouter(requireAdminSession));
+const transportLocations = require("./transport/location-router").createLocationRouter();
+const transportBookings = require("./transport/booking-router");
+app.use("/api/v1/transport", transportLocations, transportBookings.customerRouter(transportLocations.getRoadRoute));
+app.use("/api/v1/admin/transport", transportBookings.adminRouter(requireAdminSession));
 
 app.use((req, res) => {
   res.status(404).json({

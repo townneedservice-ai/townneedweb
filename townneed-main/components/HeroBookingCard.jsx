@@ -46,7 +46,7 @@ export function HeroBookingCard({ cities = [], city = "", categories = [], popul
         <label className="min-w-0">
           <span className="mb-1.5 flex items-center gap-1.5 text-[11px] font-bold text-tn-ink lg:text-[14px]"><Grid2x2 className="h-3.5 w-3.5 text-tn-blue lg:h-5 lg:w-5" /> Choose a Service</span>
           <span className="relative block">
-            <select defaultValue="" onChange={(event) => { if (event.target.value) router.push(`/services?category=${encodeURIComponent(event.target.value)}`); }} className="h-10 w-full appearance-none rounded-[10px] border border-tn-border bg-white px-3 pr-8 text-[13px] font-semibold text-tn-ink outline-none transition-colors focus:border-tn-blue focus:ring-2 focus:ring-tn-blue/10 lg:h-14 lg:rounded-[14px] lg:px-4 lg:text-[17px]">
+            <select defaultValue="" onChange={(event) => { if (event.target.value) router.push(categories.find((category) => category.label === event.target.value)?.bookingType === "transport" ? "/transport" : `/services?category=${encodeURIComponent(event.target.value)}`); }} className="h-10 w-full appearance-none rounded-[10px] border border-tn-border bg-white px-3 pr-8 text-[13px] font-semibold text-tn-ink outline-none transition-colors focus:border-tn-blue focus:ring-2 focus:ring-tn-blue/10 lg:h-14 lg:rounded-[14px] lg:px-4 lg:text-[17px]">
               <option value="">Select Service</option>
               {serviceOptions.map((item) => <option key={item.label} value={item.label}>{item.label}</option>)}
             </select>
@@ -62,7 +62,7 @@ export function HeroBookingCard({ cities = [], city = "", categories = [], popul
       <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-tn-border/70 pt-2.5">
         <span className="mr-1 text-[11px] font-semibold text-tn-muted lg:text-[15px]">Popular:</span>
         {popularCategories.slice(0, 5).map((item) => (
-          <Link key={item.label} href={`/services?category=${encodeURIComponent(item.label)}`} className="rounded-full border border-tn-border bg-tn-bg/50 px-2.5 py-1 text-[11px] font-semibold text-tn-blue-deep transition-colors hover:border-tn-blue hover:bg-tn-blue-tint lg:px-4 lg:py-2 lg:text-[14px]">
+          <Link key={item.label} href={item.bookingType === "transport" ? "/transport" : `/services?category=${encodeURIComponent(item.label)}`} className="rounded-full border border-tn-border bg-tn-bg/50 px-2.5 py-1 text-[11px] font-semibold text-tn-blue-deep transition-colors hover:border-tn-blue hover:bg-tn-blue-tint lg:px-4 lg:py-2 lg:text-[14px]">
             {item.label}
           </Link>
         ))}

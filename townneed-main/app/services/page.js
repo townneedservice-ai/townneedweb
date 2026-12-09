@@ -50,7 +50,9 @@ function ServiceCard({ item, categoryIconMap, city }) {
     serviceId: String(item.id),
     city,
   });
-  const bookingHref = `/booking?${bookingParams}`;
+  const bookingHref = item.bookingType === "transport"
+    ? "/transport" + (item.transportSubcategoryId ? `?subcategory=${item.transportSubcategoryId}` : "")
+    : `/booking?${bookingParams}`;
   const photoSrc = item.image || categoryImages[item.categoryLabel];
   const categoryIcon = categoryIconMap[item.categoryLabel];
   const price = formatMoney(item.price);
@@ -263,6 +265,10 @@ function ServicesContent() {
       return;
     }
 
+    if (categories.find((category) => category.label === value)?.bookingType === "transport") {
+      router.push("/transport");
+      return;
+    }
     router.replace(`/services?category=${encodeURIComponent(value)}`, { scroll: false });
   }
 

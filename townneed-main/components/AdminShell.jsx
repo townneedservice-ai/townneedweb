@@ -3,12 +3,13 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { BarChart3, ClipboardList, FolderTree, Headset, LayoutDashboard, Menu, Settings, UserRound, Users, Wrench, X } from "lucide-react";
+import { BarChart3, ClipboardList, FolderTree, Headset, LayoutDashboard, Menu, Settings, Truck, UserRound, Users, Wrench, X } from "lucide-react";
 import { ADMIN_AUTH_COOKIE, ADMIN_AUTH_STORAGE_KEY, clearBrowserCookie, decodeJwtPayload, readStoredAuthToken } from "@/lib/session";
 
 const links = [
   { href: "/admin/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { href: "/admin/bookings", label: "Bookings", icon: ClipboardList },
+  { href: "/admin/transport", label: "Transport Management", icon: Truck },
   { href: "/admin/vendors", label: "Vendors", icon: Users },
   { href: "/admin/services", label: "Services", icon: Wrench },
   { href: "/admin/categories", label: "Categories", icon: FolderTree },

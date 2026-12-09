@@ -217,6 +217,7 @@ export function CustomerChrome({ active = "home", children, showFooter = true })
 
   const handleLogout = () => {
     window.sessionStorage.removeItem("townneed-auth");
+    window.sessionStorage.removeItem("townneed-transport-session");
     clearBrowserCookie(CUSTOMER_AUTH_COOKIE);
     setAuth(null);
     setOpen(false);
