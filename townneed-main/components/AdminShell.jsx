@@ -8,8 +8,9 @@ import { ADMIN_AUTH_COOKIE, ADMIN_AUTH_STORAGE_KEY, clearBrowserCookie, decodeJw
 
 const links = [
   { href: "/admin/dashboard", label: "Dashboard", icon: LayoutDashboard },
-  { href: "/admin/bookings", label: "Bookings", icon: ClipboardList },
+  { href: "/admin/bookings", label: "Service Bookings", icon: ClipboardList, children: [{ href: "/admin/transport/bookings", label: "Transport Bookings", icon: Truck }] },
   { href: "/admin/transport", label: "Transport Management", icon: Truck },
+  { href: "/admin/transport/drivers", label: "Transport Drivers", icon: UserRound },
   { href: "/admin/vendors", label: "Vendors", icon: Users },
   { href: "/admin/services", label: "Services", icon: Wrench },
   { href: "/admin/categories", label: "Categories", icon: FolderTree },
@@ -25,21 +26,13 @@ function NavLinks({ active, onNavigate }) {
       {links.map((item) => {
         const isActive = item.href === active;
         const Icon = item.icon;
-        return (
-          <Link
-            key={item.label}
-            href={item.href}
-            onClick={onNavigate}
-            className={`flex items-center gap-3 rounded-sm px-3 py-2.5 text-[13.5px] font-semibold transition-colors hover:bg-white/5 hover:text-white ${
-              isActive ? "bg-white/10 text-white" : ""
-            }`}
-          >
-            <span className="flex w-5 shrink-0 items-center justify-center">
-              <Icon className={`h-[18px] w-[18px] text-white ${isActive ? "opacity-100" : "opacity-80"}`} />
-            </span>
+        return <div key={item.label}>
+          <Link href={item.href} onClick={onNavigate} className={`flex items-center gap-3 rounded-sm px-3 py-2.5 text-[13.5px] font-semibold transition-colors hover:bg-white/5 hover:text-white ${isActive ? "bg-white/10 text-white" : ""}`}>
+            <span className="flex w-5 shrink-0 items-center justify-center"><Icon className={`h-[18px] w-[18px] text-white ${isActive ? "opacity-100" : "opacity-80"}`} /></span>
             {item.label}
           </Link>
-        );
+          {item.children?.map((child) => { const ChildIcon = child.icon; return <Link key={child.href} href={child.href} onClick={onNavigate} className={`ml-8 flex items-center gap-2 rounded-sm px-3 py-2 text-[12.5px] font-semibold transition-colors hover:bg-white/5 hover:text-white ${active === child.href ? "bg-white/10 text-white" : "text-white/60"}`}><ChildIcon className="h-4 w-4 shrink-0 opacity-80" />{child.label}</Link>; })}
+        </div>;
       })}
     </nav>
   );

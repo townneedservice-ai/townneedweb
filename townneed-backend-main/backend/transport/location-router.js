@@ -55,7 +55,7 @@ function validateTrip(pickup, drop, area) {
   }
 }
 
-function createLocationRouter({ provider = createGoogleMapsProvider({ apiKey: process.env.GOOGLE_MAPS_API_KEY }) } = {}) {
+function createLocationRouter({ provider = createGoogleMapsProvider({ apiKey: process.env.GOOGLE_MAPS_API_KEY || process.env.GOOGLE_MAPS_BACKEND_API_KEY }) } = {}) {
   const router = Router();
   const minute = 60_000;
   const day = 24 * 60 * minute;
@@ -183,7 +183,7 @@ function createLocationRouter({ provider = createGoogleMapsProvider({ apiKey: pr
     }
     const location = await lookup(req, ["details", placeId, sessionToken], () => provider.details(placeId, sessionToken));
     if (!location || !isInsideServiceBoundary(location.coordinates, area.boundary)) {
-      throw new TransportRequestError("This location is outside our service area.", 422);
+      throw new TransportRequestError("Transport service is currently unavailable at this location.", 422);
     }
     return location;
   }));
@@ -205,8 +205,8 @@ function createLocationRouter({ provider = createGoogleMapsProvider({ apiKey: pr
     return { allowed: true };
   }));
 
-  const fetchRoute = (req, pickup, drop) =>
-    lookup(req, ["route", pickup, drop], () => provider.route(pickup, drop));
+  const fetchRoute = (req, cityKey, pickup, drop) =>
+    lookup(req, ["route", cityKey, pickup, drop], () => provider.route(pickup, drop));
 
   router.getRoadRoute = (req, pickup, drop) => {
 
@@ -222,7 +222,7 @@ function createLocationRouter({ provider = createGoogleMapsProvider({ apiKey: pr
     const { cityKey, pickup, drop } = req.body ?? {};
     validateTrip(pickup, drop, await activeServiceArea(db, cityKey));
     if (!(routeKey?.length >= 32)) throw new TransportRequestError("Transport routing is temporarily unavailable.", 503);
-    const route = await fetchRoute(req, pickup, drop);
+    const route = await fetchRoute(req, cityKey, pickup, drop);
 
     const { distanceMetres, durationSeconds } = route;
     return { ...route, routeToken: signJwt({ type: "google-route", cityKey, pickup, drop, distanceMetres, durationSeconds }, routeKey, 900) };

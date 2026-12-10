@@ -3,6 +3,10 @@ import { apiJson } from "@/lib/api";
 export const transportPath = "/api/v1/transport";
 export const adminTransportPath = "/api/v1/admin/transport";
 
+export function transportVehicleLabel(value) {
+  return String(value || "").trim().toLowerCase() === "loading auto" ? "Loading" : value;
+}
+
 export async function transportRequest(path, { body, method, signal } = {}) {
   const headers = {};
   if (body) headers["Content-Type"] = "application/json";
@@ -21,6 +25,12 @@ export function mapPinUrl([longitude, latitude]) {
   return "https://www.google.com/maps/search/?" + new URLSearchParams({ api: "1", query: `${latitude},${longitude}` });
 }
 
+// Customer-facing reference; the UUID remains the private API/database ID.
+export function transportBookingReference(id) {
+  const digits = String(id || "").replace(/\D/g, "");
+  return `#TN-${digits.slice(-5).padStart(5, "0")}`;
+}
+
 export const statusLabels = {
   requested: "Booking Requested", assigned: "Driver Assigned", confirmed: "Booking Confirmed",
   picked_up: "Ride Started", completed: "Completed", cancelled: "Cancelled",
@@ -33,15 +43,18 @@ export function whatsappLink(booking, assignment) {
   const { trip, fare } = booking;
   const loading = trip.loading;
   const lines = [
-    `TownNeed transport booking ${booking.id}`,
+    `TownNeed transport booking ${transportBookingReference(booking.id)}`,
     `Customer: ${booking.customerName} (${booking.customerMobile})`,
-    `Pickup: ${tripAddress(trip.pickupAddress, trip.pickupLandmark, trip.pickup)}`,
+    `Pickup: ${trip.pickupLabel || tripAddress(trip.pickupAddress, trip.pickupLandmark, trip.pickup)}`,
     mapPinUrl(trip.pickup),
-    `Drop: ${tripAddress(trip.dropAddress, trip.dropLandmark, trip.drop)}`,
+    `Drop: ${trip.dropLabel || tripAddress(trip.dropAddress, trip.dropLandmark, trip.drop)}`,
     mapPinUrl(trip.drop),
     `Vehicle: ${trip.vehicleName}`,
     `Road distance: ${(trip.distanceMetres / 1000).toFixed(2)} km`,
     `Estimated duration: ${Math.ceil(trip.durationSeconds / 60)} min`,
+    `Ride fare: ${fareAmount(fare.rideFareSubtotalMinor ?? fare.totalMinor, fare.currency)}`,
+    ...(fare.platformFeeMinor ? [`Platform fee: ${fareAmount(fare.platformFeeMinor, fare.currency)}`] : []),
+    ...(fare.taxMinor ? [`${fare.taxName || "Tax"}: ${fareAmount(fare.taxMinor, fare.currency)}`] : []),
     `Confirmed fare: ${fareAmount(fare.totalMinor, fare.currency)}`,
     "Payment: Cash",
     ...(loading ? [`Loading: ${loading.type}, ${loading.weightKg} kg, helper ${loading.helper ? "required" : "not required"}. ${loading.description}`] : []),

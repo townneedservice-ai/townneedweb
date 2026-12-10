@@ -1895,6 +1895,16 @@ app.delete("/api/v1/admin/vendors/:id", async (req, res, next) => {
       });
     }
 
+    const transportVehicles = await prisma.transportVehicle.count({
+      where: { vendorId: vendor.id },
+    });
+
+    if (transportVehicles > 0) {
+      return res.status(409).json({
+        error: "Transport drivers must be deleted from Transport Drivers management",
+      });
+    }
+
     await prisma.vendor.delete({
       where: { id: vendor.id },
     });

@@ -18,11 +18,14 @@ export default function GoogleTransportAreaMap({ boundary, onApply }) {
       strokeColor: "#1459ed", strokeWeight: 2,
     });
     polygon.current = shape;
-    const add = instance.addListener("click", ({ latLng }) => {
+    const addPoint = ({ latLng }) => {
       if (!latLng || !shape.getEditable() || shape.getPath().getLength() >= 500) return;
       shape.getPath().push(latLng);
       setCount(shape.getPath().getLength());
-    });
+    };
+    const add = instance.addListener("click", addPoint);
+    // A filled Polygon consumes map clicks, so listen on the shape as well.
+    const addInsideShape = shape.addListener("click", addPoint);
     const remove = shape.addListener("contextmenu", ({ vertex }) => {
       if (shape.getEditable() && Number.isInteger(vertex)) {
         shape.getPath().removeAt(vertex);
@@ -31,6 +34,7 @@ export default function GoogleTransportAreaMap({ boundary, onApply }) {
     });
     return () => {
       add.remove();
+      addInsideShape.remove();
       remove.remove();
       shape.setMap(null);
       polygon.current = null;

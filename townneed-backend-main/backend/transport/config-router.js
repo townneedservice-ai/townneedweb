@@ -1,5 +1,6 @@
 const { Router } = require("express");
 const { isServiceBoundary } = require("./service-area");
+const { validateConfig, DEFAULT_CONFIG } = require("./fee-tax");
 
 class ConfigurationError extends Error {
   constructor(message, status = 400) {
@@ -65,7 +66,7 @@ function verification(value) {
 
 function registration(value) {
   const number = requiredText(value, "Registration number", 24).toUpperCase().replace(/[\s-]+/g, "");
-  if (!/^[A-Z0-9]+$/.test(number)) throw new ConfigurationError("Registration number is invalid.");
+  if (!/^[A-Z]{2}\d{1,2}[A-Z]{0,3}\d{4}$/.test(number)) throw new ConfigurationError("Enter a valid vehicle number, for example MP09AB1234.");
   return number;
 }
 
@@ -116,16 +117,30 @@ function createTransportConfigRouter(requireAdminSession) {
   }
 
   router.get("/configuration", handle(async (db) => {
-    const [cities, categories, vehicleTypes, serviceAreas] = await Promise.all([
+    const [cities, categories, vehicleTypes, serviceAreas, feeTaxConfigs] = await Promise.all([
       db.city.findMany({ orderBy: { name: "asc" } }),
       db.category.findMany({
         select: { id: true, label: true, image: true, parentId: true, bookingType: true },
         orderBy: { label: "asc" },
       }),
-      db.transportVehicleType.findMany({ orderBy: { id: "asc" } }),
+      db.transportVehicleType.findMany({ orderBy: [{ displayOrder: "asc" }, { id: "asc" }] }),
       db.transportServiceArea.findMany({ include: { options: { include: { fareRule: true } } } }),
+      db.transportFeeTaxConfig.findMany({ orderBy: { scope: "asc" } }),
     ]);
-    return { cities, categories, vehicleTypes, serviceAreas };
+    return { cities, categories, vehicleTypes, serviceAreas, feeTaxConfigs };
+  }));
+
+  router.put("/fee-tax/:scope", handle(async (db, { params, body }) => {
+    const scope = decodeURIComponent(params.scope);
+    if (!/^(global|city:[^:]+|vehicle:[0-9]+|city:[^:]+:vehicle:[0-9]+)$/.test(scope)) throw new ConfigurationError("Invalid fee and tax scope.");
+    const config = validateConfig(body);
+    const cityMatch = scope.match(/^city:([^:]+)/);
+    const vehicleMatch = scope.match(/vehicle:([0-9]+)$/);
+    return db.transportFeeTaxConfig.upsert({
+      where: { scope },
+      create: { scope, cityKey: cityMatch?.[1] || null, vehicleTypeId: vehicleMatch ? Number(vehicleMatch[1]) : null, config },
+      update: { config, cityKey: cityMatch?.[1] || null, vehicleTypeId: vehicleMatch ? Number(vehicleMatch[1]) : null },
+    });
   }));
 
   router.put("/categories/:id/booking-type", handle(async (db, { params, body }) => {
@@ -149,6 +164,7 @@ function createTransportConfigRouter(requireAdminSession) {
       throw new ConfigurationError("Select a subcategory in the transport catalog.");
     }
     const requiresGoods = flag(body.requiresGoods, "Loading details required");
+    const displayOrder = integer(body.displayOrder ?? 0, "Display order", 0);
     const loadingCapacityKg = capacity(body.loadingCapacityKg, "Loading capacity");
     const passengerCapacity = capacity(body.passengerCapacity, "Passenger capacity");
     if (requiresGoods ? !loadingCapacityKg : !passengerCapacity) {
@@ -156,6 +172,7 @@ function createTransportConfigRouter(requireAdminSession) {
     }
     const values = {
       description: optionalText(body.description, "Description", 400),
+      displayOrder,
       image: optionalText(body.image, "Image", 1000),
       passengerCapacity,
       loadingCapacityKg,
@@ -210,8 +227,8 @@ function createTransportConfigRouter(requireAdminSession) {
 
   router.get("/vendors", handle(async (db) => db.vendor.findMany({
     where: { transportVehicles: { some: {} } },
-    select: { id: true, name: true, city: true, availabilityStatus: true, transportVerification: true,
-      transportLicence: true, transportVehicles: true },
+    select: { id: true, name: true, city: true, mobileNumber: true, availabilityStatus: true, transportVerification: true,
+      transportLicence: true, transportVehicles: { include: { vehicleType: { include: { subcategory: true } } } } },
     orderBy: { name: "asc" },
   })));
 
@@ -233,6 +250,36 @@ function createTransportConfigRouter(requireAdminSession) {
     },
     select: { id: true, registrationNumber: true, vendorId: true },
   })));
+
+  router.patch("/vehicles/:id", handle(async (db, { params, body }) => {
+    const values = {};
+    if (body.vehicleTypeId !== undefined) values.vehicleTypeId = integer(body.vehicleTypeId, "Vehicle type", 1);
+    if (body.registrationNumber !== undefined) values.registrationNumber = registration(body.registrationNumber);
+    if (body.passengerCapacity !== undefined) values.passengerCapacity = capacity(body.passengerCapacity, "Passenger capacity");
+    if (body.loadingCapacityKg !== undefined) values.loadingCapacityKg = capacity(body.loadingCapacityKg, "Loading capacity");
+    if (body.verification !== undefined) values.verification = verification(body.verification);
+    if (body.active !== undefined) values.active = flag(body.active, "Vehicle active");
+    if (values.active === true && (values.verification || (await db.transportVehicle.findUnique({ where: { id: id(params.id) }, select: { verification: true } }))?.verification) !== "verified") {
+      throw new ConfigurationError("Only verified vehicles can be activated.");
+    }
+    return db.transportVehicle.update({ where: { id: id(params.id) }, data: values });
+  }));
+
+  router.delete("/vendors/:vendorId/vehicles/:vehicleId", handle(async (db, { params }) => {
+    const vendorId = id(params.vendorId);
+    const vehicleId = id(params.vehicleId);
+    const vehicle = await db.transportVehicle.findFirst({ where: { id: vehicleId, vendorId }, select: { id: true } });
+    if (!vehicle) throw new ConfigurationError("Transport vehicle not found.", 404);
+    const assignments = await db.transportAssignment.count({ where: { vehicleId } });
+    if (assignments > 0) throw new ConfigurationError("This vehicle cannot be deleted because it has booking assignments.", 409);
+    await db.transportVehicle.delete({ where: { id: vehicleId } });
+    const remaining = await db.transportVehicle.count({ where: { vendorId } });
+    if (remaining === 0) {
+      const bookings = await db.booking.count({ where: { vendorId: String(vendorId) } });
+      if (bookings === 0) await db.vendor.delete({ where: { id: vendorId } });
+    }
+    return { deleted: true };
+  }));
 
   router.patch("/vehicles/:id/verification", handle((db, { params, body }) => {
     const status = verification(body.verification);

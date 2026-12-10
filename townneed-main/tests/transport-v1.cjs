@@ -273,11 +273,9 @@ async function run() {
     await adminPage.getByRole("button", { name: "Confirm Cash Collected" }).click();
     await adminPage.getByText("Cash Collected", { exact: true }).waitFor();
     await customerPage.reload();
-    const originalGetByText = customerPage.getByText.bind(customerPage);
-    customerPage.getByText = (text, options) => text.includes("156.00")
-      ? originalGetByText("156.00", { exact: false })
-      : originalGetByText(text, options);
-    await customerPage.getByText("₹156.00 · Cash Collected", { exact: true }).waitFor();
+    const completedTransport = customerPage.locator("article").filter({ hasText: "Cash Collected" }).first();
+    await completedTransport.getByText("Ride fare subtotal", { exact: true }).waitFor();
+    await completedTransport.getByText("₹156.00", { exact: true }).last().waitFor();
     await responsive(customerPage, "transport-my-bookings");
     await responsive(adminPage, "transport-admin-completed");
     await customerPage.goto(origin + "/bookings");

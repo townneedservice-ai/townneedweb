@@ -2,20 +2,20 @@
 
 import dynamic from "next/dynamic";
 import { TransportCheckout } from "./TransportCustomer";
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { apiJson } from "@/lib/api";
 import { readServiceCity, SERVICE_CITY_CHANGED } from "@/lib/service-city";
 
 const base = "/api/v1/transport";
 const GoogleTransportMap = dynamic(() => import("./GoogleTransportMap"), { ssr: false, loading: () => <div className="h-[340px] rounded-2xl bg-slate-100 lg:h-[550px]" role="status">Loading Google map</div> });
 const inputClass = "w-full min-w-0 rounded-xl border border-tn-border bg-white px-3 py-2.5";
-const empty = { coordinates: null, address: "", landmark: "", query: "", results: [], status: "" };
+const empty = { coordinates: null, address: "", landmark: "", query: "", results: [], status: "", confirmed: false, accuracy: null };
 
 function getLocation(path, params, signal) {
   return apiJson(`${base}${path}?${new URLSearchParams(params)}`, { signal });
 }
 
-function PlaceFields({ name, place, setQuery, setLandmark, onChoose, onPin, pinActive, disabled }) {
+const PlaceFields = memo(function PlaceFields({ name, place, setQuery, setLandmark, onChoose, onPin, onConfirm, pinActive, disabled, confirming }) {
   return (
     <fieldset disabled={disabled} className="grid min-w-0 gap-2">
       <legend className="mb-2 font-semibold text-tn-blue-deep">{name}</legend>
@@ -23,7 +23,7 @@ function PlaceFields({ name, place, setQuery, setLandmark, onChoose, onPin, pinA
         <input className={inputClass} aria-label={`${name} address search`} value={place.query}
           onChange={(event) => setQuery(event.target.value)} placeholder="Search address or choose a pin" maxLength={120} />
       </div>
-      {place.status && <p role="status" className="text-sm text-tn-muted">{place.status}</p>}
+      {place.status && <p role="status" className={`text-sm ${place.status.includes("accuracy") ? "text-amber-700" : "text-tn-muted"}`}>{place.status}</p>}
       {place.results.length > 0 && (
         <ul className="divide-y divide-tn-border rounded-lg border border-tn-border bg-white shadow-sm">
           {place.results.map((result, index) => (
@@ -34,14 +34,17 @@ function PlaceFields({ name, place, setQuery, setLandmark, onChoose, onPin, pinA
       )}
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" aria-pressed={pinActive} onClick={onPin}
-          className={`tn-btn ${pinActive ? "tn-btn-primary" : "tn-btn-outline"}`}>{pinActive ? "Adjust on map" : `Choose ${name.toLowerCase()} on map`}</button>
-        {place.coordinates && <span className="min-w-0 break-words text-sm text-tn-muted">{place.address || "Pin selected"}</span>}
+          className={`tn-btn ${pinActive ? "tn-btn-primary" : "tn-btn-outline"}`}>{pinActive ? `Adjust ${name.toLowerCase()} on map` : `Choose ${name.toLowerCase()} on map`}</button>
+        {pinActive && place.coordinates && <span className="text-sm font-medium text-tn-blue-deep">Click the map or drag this pin to adjust</span>}
+        {place.coordinates && <span className="min-w-0 break-words text-sm text-tn-muted">{place.address ? `Map address: ${place.address}` : "Exact location selected on map"}</span>}
       </div>
+      {place.coordinates && !place.confirmed && <div className="grid gap-2 rounded-xl border border-tn-blue/20 bg-tn-blue/5 p-3 text-sm"><p className="text-tn-blue-deep">Move the {name.toLowerCase()} pin to the exact house, gate, shop, or road entrance, then confirm it.</p><button type="button" className="tn-btn tn-btn-primary w-fit" onClick={onConfirm} disabled={confirming}>{confirming ? "Confirming location…" : `Confirm ${name} Location`}</button></div>}
+      {place.confirmed && <p role="status" className="text-sm font-semibold text-tn-green-deep">{name} location confirmed.</p>}
       <input className={inputClass} aria-label={`${name} landmark`} value={place.landmark}
         onChange={(event) => setLandmark(event.target.value)} placeholder="Landmark (optional)" maxLength={200} />
     </fieldset>
   );
-}
+});
 
 export function TransportRoutePlanner({ preferredSubcategory = "" }) {
   const [cities, setCities] = useState([]);
@@ -54,6 +57,7 @@ export function TransportRoutePlanner({ preferredSubcategory = "" }) {
   const [loading, setLoading] = useState(false);
   const [routeRevision, setRouteRevision] = useState(0);
   const [routeFailed, setRouteFailed] = useState(false);
+  const [confirming, setConfirming] = useState({ pickup: false, drop: false });
   const placeRequests = useRef({});
   const searchTimers = useRef({});
   const searchSequence = useRef({ pickup: 0, drop: 0 });
@@ -137,25 +141,16 @@ export function TransportRoutePlanner({ preferredSubcategory = "" }) {
     return controller;
   }
 
-  async function pin(kind, coordinates, address = "") {
+  async function pin(kind, coordinates, address = "", name = "") {
     if (!currentCity.current) return;
     invalidateRoute();
     clearTimeout(searchTimers.current[kind]);
     searchSequence.current[kind] += 1;
     updatePlace(kind, {
-      coordinates, address, query: address, results: [], status: "",
+      coordinates, address, query: name || address, results: [], status: "", confirmed: false,
     });
     if (kind === "pickup" && !places.drop.coordinates) setActivePin("drop");
-    const controller = startPlaceRequest(kind);
-    if (address) return;
-    try {
-      const { data } = await getLocation("/locations/reverse", {
-        cityKey: currentCity.current, lon: coordinates[0], lat: coordinates[1],
-      }, controller.signal);
-      if (!controller.signal.aborted && data) updatePlace(kind, { address: data, query: data });
-    } catch {
-      if (!controller.signal.aborted) updatePlace(kind, { status: "Pin saved. Add a landmark if needed." });
-    }
+    startPlaceRequest(kind);
   }
 
   async function search(kind, text, sequence) {
@@ -166,7 +161,7 @@ export function TransportRoutePlanner({ preferredSubcategory = "" }) {
     updatePlace(kind, { results: [], status: "Searching…" });
     try {
       const { data } = await getLocation("/locations/autocomplete", { cityKey: currentCity.current, q: text, sessionToken: placeSessions.current[kind] || "" }, controller.signal);
-      if (!controller.signal.aborted && searchSequence.current[kind] === sequence) updatePlace(kind, { results: data.slice(0, 5), status: data.length ? "" : "No matching location found inside the selected service area." });
+      if (!controller.signal.aborted && searchSequence.current[kind] === sequence) updatePlace(kind, { results: data.slice(0, 5), status: data.length ? "" : "No matching Google location found. Try another address or landmark." });
     } catch (failure) {
       if (!controller.signal.aborted && searchSequence.current[kind] === sequence) updatePlace(kind, { status: failure.status === 429 ? "Suggestions are temporarily rate-limited. Choose a pin on the map if needed." : failure.message });
     }
@@ -180,24 +175,52 @@ export function TransportRoutePlanner({ preferredSubcategory = "" }) {
     searchSequence.current[kind] = sequence;
     lastSearch.current[kind] = "";
     if (!placeSessions.current[kind]) placeSessions.current[kind] = crypto.randomUUID();
-    updatePlace(kind, { query: value, coordinates: null, address: "", results: [], status: "" });
+    updatePlace(kind, { query: value, coordinates: null, address: "", results: [], status: "", confirmed: false, accuracy: null });
     if (value.trim().length < 3 || !currentCity.current) return;
     searchTimers.current[kind] = setTimeout(() => search(kind, value.trim(), sequence), 600);
   }
 
   async function chooseSuggestion(kind, result) {
     if (!result.placeId) return;
-    const sessionToken = placeSessions.current[kind];
+    const sessionToken = placeSessions.current[kind] || crypto.randomUUID();
+    const selectionSequence = searchSequence.current[kind];
     const controller = startPlaceRequest(kind);
-    placeSessions.current[kind] = null;
-    updatePlace(kind, { results: [], status: "Loading selected location" });
+    updatePlace(kind, { results: [], status: "Loading selected location…" });
     try {
       const { data } = await getLocation("/locations/details", {
         cityKey: currentCity.current, placeId: result.placeId, sessionToken: sessionToken || "",
       }, controller.signal);
-      if (!controller.signal.aborted) return pin(kind, data.coordinates, data.address);
+      if (!controller.signal.aborted && searchSequence.current[kind] === selectionSequence) {
+        // Place Details is authoritative. Never keep a prediction label if the
+        // selected Place ID resolves to a different Google place.
+        placeSessions.current[kind] = null;
+        return pin(kind, data.coordinates, data.address, data.name || result.name || data.address);
+      }
+    } catch (failure) {
+      if (!controller.signal.aborted) updatePlace(kind, { results: [], status: failure.message });
+    }
+  }
+
+  async function confirmPlace(kind) {
+    const place = places[kind];
+    if (!place.coordinates || !currentCity.current) return;
+    const coordinates = [...place.coordinates];
+    const controller = startPlaceRequest(kind);
+    setConfirming((current) => ({ ...current, [kind]: true }));
+    updatePlace(kind, { status: "Confirming exact address…" });
+    try {
+      const { data } = await getLocation("/locations/reverse", {
+        cityKey: currentCity.current, lon: coordinates[0], lat: coordinates[1],
+      }, controller.signal);
+      if (controller.signal.aborted) return;
+      setPlaces((current) => {
+        if (JSON.stringify(current[kind].coordinates) !== JSON.stringify(coordinates)) return current;
+        return { ...current, [kind]: { ...current[kind], address: data || place.address, query: place.query || data || place.address, confirmed: true, status: "" } };
+      });
     } catch (failure) {
       if (!controller.signal.aborted) updatePlace(kind, { status: failure.message });
+    } finally {
+      setConfirming((current) => ({ ...current, [kind]: false }));
     }
   }
 
@@ -205,14 +228,18 @@ export function TransportRoutePlanner({ preferredSubcategory = "" }) {
     if (!navigator.geolocation) return setError("Current location is unavailable. Search an address or choose a map pin.");
     const key = cityKey;
     navigator.geolocation.getCurrentPosition(({ coords }) => {
-      if (currentCity.current === key) pin(activePin, [coords.longitude, coords.latitude]);
+      if (currentCity.current === key) {
+        const accuracy = Number(coords.accuracy);
+        pin(activePin, [coords.longitude, coords.latitude]);
+        updatePlace(activePin, { accuracy, status: Number.isFinite(accuracy) && accuracy > 50 ? `GPS accuracy is approximately ${Math.round(accuracy)} m. Move the pin to the exact location before confirming.` : "GPS location selected. Confirm the exact pin." });
+      }
     }, () => {
       if (currentCity.current === key) setError("Could not access your location. Search an address or choose a map pin.");
     }, { timeout: 10000, maximumAge: 10000 });
   }
 
   useEffect(() => {
-    if (!cityKey || !places.pickup.coordinates || !places.drop.coordinates) return undefined;
+    if (!cityKey || !places.pickup.confirmed || !places.drop.confirmed || !places.pickup.coordinates || !places.drop.coordinates) return undefined;
     setError("");
     setRouteFailed(false);
     const controller = new AbortController();
@@ -234,7 +261,7 @@ export function TransportRoutePlanner({ preferredSubcategory = "" }) {
       });
     }, 300);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [cityKey, places.pickup.coordinates, places.drop.coordinates, routeRevision]);
+  }, [cityKey, places.pickup.coordinates, places.drop.coordinates, places.pickup.confirmed, places.drop.confirmed, routeRevision]);
 
   return (
     <main className="tn-container py-8">
@@ -252,9 +279,12 @@ export function TransportRoutePlanner({ preferredSubcategory = "" }) {
               pinActive={activePin === kind} onPin={() => setActivePin(kind)}
               setQuery={(value) => scheduleSearch(kind, value)}
               setLandmark={(value) => updatePlace(kind, { landmark: value })}
-              onChoose={(result) => chooseSuggestion(kind, result)} />
+              onChoose={(result) => chooseSuggestion(kind, result)}
+              onConfirm={() => confirmPlace(kind)}
+              confirming={confirming[kind]} />
           ))}
           {loading && <p role="status" className="text-sm text-tn-muted">Calculating distance and available fares…</p>}
+          {places.pickup.confirmed && places.drop.confirmed && !route && !loading && !error && <p role="status" className="text-sm text-tn-muted">Preparing vehicle options…</p>}
           {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
           {routeFailed && <button type="button" className="tn-btn tn-btn-outline w-fit"
             onClick={() => setRouteRevision((value) => value + 1)}>Retry road route</button>}
@@ -270,7 +300,8 @@ export function TransportRoutePlanner({ preferredSubcategory = "" }) {
         </section>
         <section aria-label="Pickup and drop map" className="relative isolate min-w-0">
           <GoogleTransportMap bounds={bounds} pickup={places.pickup.coordinates} drop={places.drop.coordinates}
-            route={route?.geometry} activePin={activePin} onPin={pin} />
+            pickupLabel={places.pickup.query} dropLabel={places.drop.query} route={route?.geometry}
+            durationSeconds={route?.durationSeconds} activePin={activePin} onPin={pin} />
           <button type="button" disabled={!cityKey} className="tn-btn tn-btn-outline absolute right-3 top-3 z-[500] bg-white"
             onClick={currentLocation}>Use current location for {activePin === "pickup" ? "Pickup" : "Drop"}</button>
         </section>

@@ -241,6 +241,7 @@ model TransportVehicleType {
   id                Int       @id @default(autoincrement())
   subcategoryId     Int       @unique
   subcategory       Category  @relation(fields: [subcategoryId], references: [id], onDelete: Restrict)
+  displayOrder      Int       @default(0)
   description       String?
   image             String?
   passengerCapacity Int?
@@ -285,6 +286,17 @@ model TransportFareRule {
   updatedAt          DateTime @updatedAt
 
   @@id([cityKey, vehicleTypeId])
+}
+
+model TransportFeeTaxConfig {
+  id            Int      @id @default(autoincrement())
+  scope         String   @unique
+  cityKey       String?
+  vehicleTypeId Int?
+  config        Json
+  updatedAt     DateTime @updatedAt
+
+  @@index([cityKey, vehicleTypeId])
 }
 
 model TransportVehicle {

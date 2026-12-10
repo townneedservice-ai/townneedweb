@@ -3,10 +3,15 @@ const { createHmac, randomUUID } = require("node:crypto");
 const { getAuthSession, signJwt, verifyJwt } = require("../auth");
 const { activeServiceArea, validateTrip } = require("./location-router");
 const { TransportRequestError } = require("./transport-error");
+const { resolveFeeTaxConfig, applyFeeTax } = require("./fee-tax");
 
 const live = ["assigned", "confirmed"];
 const states = ["requested", "assigned", "confirmed", "picked_up", "completed", "cancelled"];
 const moneyLimit = 2147483647;
+
+function displayVehicleName(value) {
+  return String(value || "").trim().toLowerCase() === "loading auto" ? "Loading" : value;
+}
 
 function reject(message, status = 400) {
   throw new TransportRequestError(message, status);
@@ -60,7 +65,7 @@ function routeHandler(action, guard) {
   };
 }
 
-function calculateFare(rule, metres, helper) {
+function calculateRideFare(rule, metres, helper) {
   const starting = BigInt(rule.startingMinor);
   const distance = (BigInt(rule.perKmMinor) * BigInt(metres) + 500n) / 1000n;
   const minimumAdjustment = BigInt(rule.minimumMinor) > starting + distance
@@ -77,6 +82,12 @@ function calculateFare(rule, metres, helper) {
   };
 }
 
+async function calculateFare(db, rule, metres, helper, cityKey, vehicleTypeId) {
+  const ride = calculateRideFare(rule, metres, helper);
+  const charges = applyFeeTax(ride.totalMinor, await resolveFeeTaxConfig(db, cityKey, vehicleTypeId));
+  return { ...ride, ...charges };
+}
+
 function cityOptions(db, cityKey) {
   return db.transportCityVehicle.findMany({
     where: {
@@ -86,7 +97,7 @@ function cityOptions(db, cityKey) {
       } },
     },
     include: { vehicleType: { include: { subcategory: true } }, fareRule: true },
-    orderBy: { vehicleTypeId: "asc" },
+    orderBy: [{ vehicleType: { displayOrder: "asc" } }, { vehicleTypeId: "asc" }],
   });
 }
 
@@ -110,12 +121,14 @@ function tripInput(body, type) {
   }
   return {
     pickup: body.pickup, drop: body.drop, passengers, loading,
+    pickupLabel: text(body.pickupLabel ?? "", 300, "pickup location", false),
+    dropLabel: text(body.dropLabel ?? "", 300, "drop location", false),
     pickupAddress: text(body.pickupAddress ?? "", 300, "pickup address", false),
     dropAddress: text(body.dropAddress ?? "", 300, "drop address", false),
     pickupLandmark: text(body.pickupLandmark ?? "", 200, "pickup landmark", false),
     dropLandmark: text(body.dropLandmark ?? "", 200, "drop landmark", false),
     instructions: text(body.instructions ?? "", 400, "instructions", false),
-    vehicleName: type.subcategory.label,
+    vehicleName: displayVehicleName(type.subcategory.label),
   };
 }
 
@@ -123,10 +136,11 @@ const details = { assignments: { orderBy: { createdAt: "desc" } }, history: { or
 
 function customerView(booking) {
   const { assignments, history, ...record } = booking;
+  const trip = { ...record.trip, vehicleName: displayVehicleName(record.trip?.vehicleName) };
   const confirmed = ["confirmed", "picked_up", "completed"].includes(record.status)
     ? assignments.find((item) => item.confirmedAt && (!item.releasedAt || record.status === "completed"))
     : null;
-  return { id: record.id, cityKey: record.cityKey, trip: record.trip, fare: record.fare, status: record.status,
+  return { id: record.id, cityKey: record.cityKey, trip, fare: record.fare, status: record.status,
     cashCollectedAt: record.cashCollectedAt, createdAt: record.createdAt,
     history: history.map(({ toStatus, event, createdAt, reason }) => ({
       toStatus, event, createdAt, reason: event === "cancel" ? reason : null,
@@ -141,7 +155,7 @@ function bookingFor(db, id, userId) {
 async function dispatchView(db, booking) {
   const open = booking.assignments.find((assignment) => !assignment.releasedAt);
   const vendor = open ? await db.vendor.findUnique({ where: { id: open.vendorId }, select: { whatsappNumber: true } }) : null;
-  return { ...booking, shareWhatsApp: vendor?.whatsappNumber ?? null };
+  return { ...booking, trip: { ...booking.trip, vehicleName: displayVehicleName(booking.trip?.vehicleName) }, shareWhatsApp: vendor?.whatsappNumber ?? null };
 }
 
 async function claimVersion(tx, booking, version, changes) {
@@ -153,7 +167,7 @@ async function claimVersion(tx, booking, version, changes) {
 }
 
 async function reserveCandidate(tx, booking, vehicleId) {
-  const vehicle = await tx.transportVehicle.findUnique({ where: { id: positive(vehicleId, "vehicle") }, include: { vendor: true } });
+  const vehicle = await tx.transportVehicle.findUnique({ where: { id: positive(vehicleId, "vehicle") }, include: { vendor: true, vehicleType: true } });
   if (!vehicle || !eligible(vehicle, booking)) reject("This vendor or vehicle is ineligible.", 409);
   return vehicle;
 }
@@ -161,12 +175,14 @@ async function reserveCandidate(tx, booking, vehicleId) {
 function eligible(vehicle, booking) {
   const vendor = vehicle.vendor;
   const city = vendor.city?.trim().toLowerCase();
+  const passengerCapacity = vehicle.passengerCapacity ?? vehicle.vehicleType?.passengerCapacity;
+  const loadingCapacityKg = vehicle.loadingCapacityKg ?? vehicle.vehicleType?.loadingCapacityKg;
   return Boolean(vehicle.active && vehicle.verification === "verified" &&
     vendor.transportVerification === "verified" && vendor.availabilityStatus === "available" &&
     Boolean(vendor.mobileNumber) &&
     city === booking.cityKey && vehicle.vehicleTypeId === booking.vehicleTypeId &&
-    (!booking.trip.loading || vehicle.loadingCapacityKg >= booking.trip.loading.weightKg) &&
-    (!booking.trip.passengers || vehicle.passengerCapacity >= booking.trip.passengers));
+    (!booking.trip.loading || loadingCapacityKg >= booking.trip.loading.weightKg) &&
+    (!booking.trip.passengers || passengerCapacity >= booking.trip.passengers));
 }
 
 async function release(tx, current, reason) {
@@ -184,12 +200,12 @@ function customerRouter(getRoadRoute) {
     const options = await cityOptions(db, cityKey);
     if (!options.length) return [];
     const route = await getRoadRoute(req, pickup, drop);
-    return options.map(({ vehicleType, fareRule }) => ({
-      preview: calculateFare(fareRule, route.distanceMetres, false),
-      id: vehicleType.id, name: vehicleType.subcategory.label, subcategoryId: vehicleType.subcategoryId, description: vehicleType.description,
+    return Promise.all(options.map(async ({ vehicleType, fareRule }) => ({
+      preview: await calculateFare(db, fareRule, route.distanceMetres, false, cityKey, vehicleType.id),
+      id: vehicleType.id, name: displayVehicleName(vehicleType.subcategory.label), subcategoryId: vehicleType.subcategoryId, description: vehicleType.description,
       image: vehicleType.image || vehicleType.subcategory.image, passengerCapacity: vehicleType.passengerCapacity,
       loadingCapacityKg: vehicleType.loadingCapacityKg, requiresGoods: vehicleType.requiresGoods,
-    }));
+    })));
   }));
 
   router.post("/fare-estimate", routeHandler(async (db, req) => {
@@ -200,7 +216,7 @@ function customerRouter(getRoadRoute) {
     const { vehicleType, fareRule } = await optionFor(db, body.cityKey, vehicleTypeId);
     const input = tripInput(body, vehicleType);
     const route = await getRoadRoute(req, input.pickup, input.drop);
-    const fare = calculateFare(fareRule, route.distanceMetres, input.loading?.helper);
+    const fare = await calculateFare(db, fareRule, route.distanceMetres, input.loading?.helper, body.cityKey, vehicleTypeId);
     const expiry = Number(process.env.TRANSPORT_QUOTE_TTL_SECONDS || 300);
     const ttl = Number.isInteger(expiry) && expiry >= 30 && expiry <= 3600 ? expiry : 300;
     const expiresAt = new Date((Math.floor(Date.now() / 1000) + ttl) * 1000);
@@ -234,13 +250,11 @@ function customerRouter(getRoadRoute) {
             quote.trip.passengers && quote.trip.passengers > option.vehicleType.passengerCapacity) {
           reject("Vehicle capacity changed. Review another fare quote.", 409);
         }
-        const eligibleVehicle = await tx.transportVehicle.findFirst({
+        const eligibleVehicles = await tx.transportVehicle.findMany({
           where: {
             vehicleTypeId: quote.vehicleTypeId,
             active: true,
             verification: "verified",
-            passengerCapacity: quote.trip.passengers ? { gte: quote.trip.passengers } : undefined,
-            loadingCapacityKg: quote.trip.loading ? { gte: quote.trip.loading.weightKg } : undefined,
             assignments: { none: { reservation: { isNot: null } } },
             vendor: {
               availabilityStatus: "available",
@@ -249,10 +263,12 @@ function customerRouter(getRoadRoute) {
               city: { equals: quote.cityKey, mode: "insensitive" },
             },
           },
-          select: { id: true },
+          include: { vendor: true, vehicleType: true },
         });
+        const eligibleVehicle = eligibleVehicles.find((vehicle) => eligible(vehicle, { cityKey: quote.cityKey, vehicleTypeId: quote.vehicleTypeId, trip: quote.trip }));
         if (!eligibleVehicle) reject("No eligible driver or vehicle is available for this city and vehicle type.", 409);
         const account = await tx.userAccount.findUniqueOrThrow({ where: { id: userId } });
+        if (!/^\d{10}$/.test(String(account.contactNumber || ""))) reject("A valid 10-digit phone number is required.", 422);
         const customerName = text(req.body?.customerName ?? account.fullName ?? "Customer", 120, "customer name");
         if (customerName !== account.fullName) {
           await tx.userAccount.update({ where: { id: userId }, data: { fullName: customerName } });
@@ -359,7 +375,7 @@ function adminRouter(requireAdminSession) {
         skip: (page - 1) * 25, take: 25, include: { assignments: { orderBy: { createdAt: "desc" }, take: 1 } } }),
       db.transportBooking.count({ where }),
     ]);
-    return { bookings, total, page };
+    return { bookings: bookings.map((booking) => ({ ...booking, trip: { ...booking.trip, vehicleName: displayVehicleName(booking.trip?.vehicleName) } })), total, page };
   }));
 
   router.get("/bookings/:id", handle(async (db, req) => {
@@ -376,14 +392,14 @@ function adminRouter(requireAdminSession) {
         where: { vehicleTypeId: booking.vehicleTypeId, active: true, verification: "verified",
           vendor: { availabilityStatus: "available", transportVerification: "verified",
             city: { equals: booking.cityKey, mode: "insensitive" } } },
-        include: { vendor: true }, orderBy: { id: "asc" },
+          include: { vendor: true, vehicleType: { include: { subcategory: { select: { label: true } } } } }, orderBy: { id: "asc" },
       }),
       db.transportReservation.findMany({ where: { bookingId: { not: booking.id } } }),
     ]);
     const heldVendors = new Set(reservations.map(({ vendorId }) => vendorId));
     const heldVehicles = new Set(reservations.map(({ vehicleId }) => vehicleId));
-    return vehicles.filter((vehicle) => eligible(vehicle, booking) && !heldVendors.has(vehicle.vendorId) && !heldVehicles.has(vehicle.id))
-      .map(({ id, registrationNumber, vendor }) => ({ id, registrationNumber, vendorName: vendor.name }));
+    return vehicles.filter((vehicle) => !heldVendors.has(vehicle.vendorId) && !heldVehicles.has(vehicle.id))
+      .map(({ id, registrationNumber, vendor, vehicleType }) => ({ id, registrationNumber, vendorName: vendor.name, vehicleTypeName: displayVehicleName(vehicleType.subcategory.label) }));
   }));
 
   router.post("/bookings/:id/actions", handle((db, req, admin) => db.$transaction(async (tx) => {
@@ -476,4 +492,4 @@ function adminRouter(requireAdminSession) {
   return router;
 }
 
-module.exports = { customerRouter, adminRouter, calculateFare };
+module.exports = { customerRouter, adminRouter, calculateFare, calculateRideFare };

@@ -334,7 +334,7 @@ export default async function HomePage() {
   );
 
   if (metaResult.status === "fulfilled") {
-    categories = metaResult.value.categories || fallbackCategories;
+    categories = (metaResult.value.categories || fallbackCategories).filter((item) => item.label !== "Transport");
   } else {
     categories = fallbackCategories;
   }
@@ -346,7 +346,7 @@ export default async function HomePage() {
   }
 
   const featuredCategories = categories
-    .filter((item) => city && serviceLabels.has(item.label))
+    .filter((item) => city && (serviceLabels.has(item.label) || item.bookingType === "transport" || item.label === "Transport Services"))
     .sort((a, b) => Number(FEATURED_HOME_CATEGORY_LABELS.includes(b.label)) - Number(FEATURED_HOME_CATEGORY_LABELS.includes(a.label)));
 
   return (
@@ -564,7 +564,7 @@ export default async function HomePage() {
                 return (
                   <Link
                     key={item.label}
-                    href={item.bookingType === "transport" ? "/transport" : `/services?category=${encodeURIComponent(item.label)}`}
+                    href={item.bookingType === "transport" || item.label === "Transport Services" ? "/transport" : `/services?category=${encodeURIComponent(item.label)}`}
                     style={{ animationDelay: `${(idx + 1) * 100}ms` }}
                     className="group relative flex items-center gap-[18px] rounded-[22px] border border-tn-border bg-white p-[18px] shadow-[0_1px_2px_rgba(16,19,26,0.05)] transition-all duration-300 hover:-translate-y-2 hover:border-tn-blue/50 hover:shadow-[0_20px_45px_-16px_rgba(5,84,251,0.28)] animate-fade-in-up"
                   >

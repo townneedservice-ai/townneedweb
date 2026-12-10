@@ -53,9 +53,12 @@ function createGoogleMapsProvider({ apiKey, fetchProvider = fetch } = {}) {
   return {
     name: "google",
     async autocomplete(text, bounds, sessionToken) {
+      const latSpan = Math.abs(Number(bounds.north) - Number(bounds.south));
+      const lonSpan = Math.abs(Number(bounds.east) - Number(bounds.west));
+      const radius = Math.max(5000, Math.min(50000, Math.sqrt(latSpan ** 2 + lonSpan ** 2) * 111000 / 2));
       const payload = await request("https://places.googleapis.com/v1/places:autocomplete", {
         method: "POST", headers: headers({ "X-Goog-FieldMask": "suggestions.placePrediction.placeId,suggestions.placePrediction.text.text,suggestions.placePrediction.structuredFormat.mainText.text" }),
-        body: JSON.stringify({ input: text, sessionToken, includedRegionCodes: ["in"], locationRestriction: { rectangle: { low: { latitude: bounds.south, longitude: bounds.west }, high: { latitude: bounds.north, longitude: bounds.east } } } }),
+        body: JSON.stringify({ input: text, sessionToken, includedRegionCodes: ["in"], locationBias: { circle: { center: { latitude: bounds.centerLat, longitude: bounds.centerLon }, radius } } }),
       });
       return (payload.suggestions || []).flatMap(({ placePrediction }) => {
         const prediction = placePrediction;
@@ -66,10 +69,15 @@ function createGoogleMapsProvider({ apiKey, fetchProvider = fetch } = {}) {
     async details(placeId, sessionToken) {
       const url = new URL(`https://places.googleapis.com/v1/places/${encodeURIComponent(placeId)}`);
       if (sessionToken) url.searchParams.set("sessionToken", sessionToken);
-      const payload = await request(url, { headers: headers({ "X-Goog-FieldMask": "formattedAddress,location" }) });
+      const payload = await request(url, { headers: headers({ "X-Goog-FieldMask": "displayName,formattedAddress,location,googleMapsUri" }) });
       const coordinates = [payload.location?.longitude, payload.location?.latitude];
       if (!isCoordinate(coordinates)) throw new GoogleMapsRequestError("Google Maps returned an invalid location.", 422);
-      return { coordinates, address: payload.formattedAddress || "" };
+      return {
+        coordinates,
+        name: payload.displayName?.text || "",
+        address: payload.formattedAddress || "",
+        mapsUrl: payload.googleMapsUri || "",
+      };
     },
     async reverse([longitude, latitude]) {
       const url = new URL("https://maps.googleapis.com/maps/api/geocode/json");
@@ -93,7 +101,10 @@ function createGoogleMapsProvider({ apiKey, fetchProvider = fetch } = {}) {
       if (coordinates.length < 2 || !coordinates.every(isCoordinate) || !Number.isFinite(distanceMetres) || distanceMetres < 1 || !Number.isFinite(durationSeconds) || durationSeconds < 1) {
         throw new GoogleMapsRequestError("Could not find a road route. Adjust the pickup or drop pin and try again.", 422);
       }
-      return { geometry: { type: "LineString", coordinates }, encodedPolyline: route.polyline.encodedPolyline, distanceMetres: Math.round(distanceMetres), durationSeconds: Math.round(durationSeconds) };
+      // Google already returns distance in integer metres. Keep the duration's
+      // original numeric precision for fare/booking snapshots; the UI rounds
+      // only when it renders minutes.
+      return { geometry: { type: "LineString", coordinates }, encodedPolyline: route.polyline.encodedPolyline, distanceMetres, durationSeconds };
     },
   };
 }

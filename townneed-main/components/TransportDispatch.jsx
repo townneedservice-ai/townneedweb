@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { AdminShell } from "@/components/AdminShell";
-import { adminTransportPath, fareAmount, mapPinUrl, statusLabels, transportRequest, tripAddress, whatsappLink } from "@/lib/transport";
+import { adminTransportPath, fareAmount, mapPinUrl, statusLabels, transportBookingReference, transportRequest, transportVehicleLabel, tripAddress, whatsappLink } from "@/lib/transport";
 
 const input = "w-full min-w-0 rounded-xl border border-tn-border bg-white px-3 py-2";
 const card = "min-w-0 rounded-2xl border border-tn-border bg-white p-4";
@@ -17,6 +17,7 @@ export function TransportDispatchList() {
   const [dashboard, setDashboard] = useState(null);
   const [configuration, setConfiguration] = useState(null);
   const [vendors, setVendors] = useState([]);
+  const [vehicleTab, setVehicleTab] = useState("");
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -54,6 +55,27 @@ export function TransportDispatchList() {
     return () => { clearInterval(timer); controller.abort(); };
   }, [filters, page]);
 
+  function selectVehicleTab(value) {
+    setVehicleTab(value);
+    setPage(1);
+    setFilters((current) => {
+      const next = { ...current };
+      if (value) next.vehicleTypeId = value;
+      else delete next.vehicleTypeId;
+      return next;
+    });
+  }
+
+  const vehicleTabs = configuration?.vehicleTypes?.map((type) => ({
+    id: String(type.id),
+    label: transportVehicleLabel(configuration.categories.find((category) => category.id === type.subcategoryId)?.label || "Vehicle"),
+  })) || [];
+
+  function BookingTable() {
+    if (!list) return null;
+    return <div className="overflow-x-auto rounded-2xl border border-tn-border bg-white"><table className="w-full min-w-[1180px] text-left text-[13px]"><thead className="bg-slate-50"><tr>{["Booking ID", "Service", "Category", "Customer", "Location", "Date & Time", "Service Details", "Vendor", "Status", "Actions"].map((heading) => <th key={heading} className="border-b border-tn-border px-3 py-3 font-semibold text-tn-muted">{heading}</th>)}</tr></thead><tbody>{list.bookings.map((item) => <tr key={item.id} className="border-b border-tn-border last:border-0 align-top"><td className="px-3 py-3 font-mono text-tn-muted">{transportBookingReference(item.id)}</td><td className="px-3 py-3 font-semibold">Transport booking</td><td className="px-3 py-3">Transport</td><td className="px-3 py-3"><strong>{item.customerName}</strong><br /><span className="text-tn-muted">{item.customerMobile}</span></td><td className="max-w-[260px] px-3 py-3 break-words"><div><strong className="text-tn-blue-deep">Pickup:</strong> {item.trip.pickupLabel || tripAddress(item.trip.pickupAddress, item.trip.pickupLandmark, item.trip.pickup)}</div><div className="mt-2 border-t border-tn-border/70 pt-2"><strong className="text-tn-blue-deep">Drop:</strong> {item.trip.dropLabel || tripAddress(item.trip.dropAddress, item.trip.dropLandmark, item.trip.drop)}</div></td><td className="px-3 py-3 whitespace-nowrap">{statusDate(item.createdAt)}</td><td className="px-3 py-3">{item.trip.vehicleName}<br /><span className="text-tn-muted">{(item.trip.distanceMetres / 1000).toFixed(2)} km · {fareAmount(item.fare.totalMinor, item.fare.currency)}</span></td><td className="px-3 py-3">{item.status === "requested" ? "Pending assignment" : (item.assignments[0]?.vendorName || "Driver unavailable")}</td><td className="px-3 py-3"><span className="rounded-full border border-tn-border px-2 py-1 text-xs">{statusLabels[item.status]}</span><br /><span className="text-xs text-tn-muted">{item.cashCollectedAt ? "Cash Collected" : "Cash Pending"}</span></td><td className="px-3 py-3"><Link className="tn-btn tn-btn-primary whitespace-nowrap px-3 py-2 text-xs" href={"/admin/transport/bookings/" + item.id}>View Booking</Link></td></tr>)}</tbody></table></div>;
+  }
+
   return (
     <AdminShell title="Transport Bookings" active="/admin/transport">
       <div className="grid gap-4">
@@ -70,10 +92,14 @@ export function TransportDispatchList() {
             ].map(([label, value]) => <div key={label} className={card}><dt className="text-sm">{label}</dt><dd className="text-xl font-bold">{value}</dd></div>)}
           </dl>
         )}
+        <div className="flex flex-wrap gap-2" role="tablist" aria-label="Transport vehicle bookings">
+          <button type="button" role="tab" aria-selected={!vehicleTab} onClick={() => selectVehicleTab("")} className={`rounded-full border px-4 py-2 text-sm font-semibold transition ${!vehicleTab ? "border-tn-blue bg-tn-blue text-white" : "border-tn-border bg-white text-tn-blue-deep"}`}>All bookings</button>
+          {vehicleTabs.map((tab) => <button type="button" role="tab" aria-selected={vehicleTab === tab.id} key={tab.id} onClick={() => selectVehicleTab(tab.id)} className={`rounded-full border px-4 py-2 text-sm font-semibold transition ${vehicleTab === tab.id ? "border-tn-blue bg-tn-blue text-white" : "border-tn-border bg-white text-tn-blue-deep"}`}>{tab.label} bookings</button>)}
+        </div>
         <form className={card} onSubmit={(event) => {
           event.preventDefault();
           setPage(1);
-          setFilters(Object.fromEntries(new FormData(event.currentTarget)));
+          setFilters({ ...Object.fromEntries(new FormData(event.currentTarget)), ...(vehicleTab ? { vehicleTypeId: vehicleTab } : {}) });
         }}>
           <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
             <label className="text-sm">Search<input className={input} name="q" placeholder="Booking ID, name or phone" /></label>
@@ -101,16 +127,17 @@ export function TransportDispatchList() {
         </form>
         {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
         {!list && !error && <p role="status">Loading transport bookings…</p>}
-        {list && <div className="grid gap-2">
+        {list && <><p className="text-sm">{list.total} transport bookings</p><BookingTable /><nav className="flex gap-3" aria-label="Booking pages"><button type="button" disabled={page === 1} onClick={() => setPage(page - 1)}>Previous</button><span>Page {page}</span><button type="button" disabled={page * 25 >= list.total} onClick={() => setPage(page + 1)}>Next</button></nav></>}
+        {false && <div className="grid gap-2">
           <p className="text-sm">{list.total} bookings</p>
           {list.bookings.map((item) => (
             <article key={item.id} className={card}>
               <div className="flex flex-wrap justify-between gap-2">
                 <div className="min-w-0">
                   <h2 className="font-bold">{item.customerName} · {statusLabels[item.status]}</h2>
-                  <p className="break-all text-sm">{item.id} · {item.customerMobile}</p>
-                  <p className="text-sm">{item.cityKey} · {item.trip.vehicleName} · {(item.trip.distanceMetres / 1000).toFixed(2)} km · {fareAmount(item.fare.totalMinor, item.fare.currency)}</p>
-                  <p className="text-sm">{tripAddress(item.trip.pickupAddress, item.trip.pickupLandmark, item.trip.pickup)} → {tripAddress(item.trip.dropAddress, item.trip.dropLandmark, item.trip.drop)}</p>
+                  <p className="break-all text-sm">{transportBookingReference(item.id)} · {item.customerMobile}</p>
+                  <p className="text-sm">{item.cityKey} · {item.trip.vehicleName} · {(item.trip.distanceMetres / 1000).toFixed(2)} km · Ride {fareAmount(item.fare.rideFareSubtotalMinor ?? item.fare.totalMinor, item.fare.currency)}{item.fare.platformFeeMinor ? ` · Fee ${fareAmount(item.fare.platformFeeMinor, item.fare.currency)}` : ""}{item.fare.taxMinor ? ` · ${item.fare.taxName || "Tax"} ${fareAmount(item.fare.taxMinor, item.fare.currency)}` : ""} · Total {fareAmount(item.fare.totalMinor, item.fare.currency)}</p>
+                  <p className="text-sm">{item.trip.pickupLabel || tripAddress(item.trip.pickupAddress, item.trip.pickupLandmark, item.trip.pickup)} → {item.trip.dropLabel || tripAddress(item.trip.dropAddress, item.trip.dropLandmark, item.trip.drop)}</p>
                   <p className="text-sm">{item.status === "requested" ? "Awaiting driver assignment" : (item.assignments[0]?.vendorName || "Driver unavailable")} · {item.cashCollectedAt ? "Cash Collected" : "Cash Pending"} · {statusDate(item.createdAt)}</p>
                 </div>
                 <Link className="tn-btn tn-btn-outline self-start" href={"/admin/transport/bookings/" + item.id}>View Booking</Link>
@@ -185,13 +212,13 @@ export function TransportDispatchDetail({ id }) {
         {booking && <>
           <section className={card}>
             <h2 className="text-xl font-bold">{statusLabels[booking.status]}</h2>
-            <p className="break-all text-sm">Booking ID {booking.id}</p>
+            <p className="break-all text-sm">Booking ID {transportBookingReference(booking.id)}</p>
             <p>{booking.customerName} · {booking.customerMobile}</p>
-            <p>{booking.trip.vehicleName} · {(booking.trip.distanceMetres / 1000).toFixed(2)} km · {Math.ceil(booking.trip.durationSeconds / 60)} min · {fareAmount(booking.fare.totalMinor, booking.fare.currency)}</p>
+            <p>{booking.trip.vehicleName} · {(booking.trip.distanceMetres / 1000).toFixed(2)} km · {Math.ceil(booking.trip.durationSeconds / 60)} min · Ride {fareAmount(booking.fare.rideFareSubtotalMinor ?? booking.fare.totalMinor, booking.fare.currency)}{booking.fare.platformFeeMinor ? ` · Fee ${fareAmount(booking.fare.platformFeeMinor, booking.fare.currency)}` : ""}{booking.fare.taxMinor ? ` · ${booking.fare.taxName || "Tax"} ${fareAmount(booking.fare.taxMinor, booking.fare.currency)}` : ""} · Total {fareAmount(booking.fare.totalMinor, booking.fare.currency)}</p>
             <p>{booking.cashCollectedAt ? "Cash Collected" : "Cash Pending"}</p>
             {["pickup", "drop"].map((kind) => <p key={kind} className="break-words">
               <a href={mapPinUrl(booking.trip[kind])} target="_blank" rel="noreferrer" className="text-tn-blue">
-                {kind === "pickup" ? "Pickup" : "Drop"} {tripAddress(booking.trip[kind + "Address"], booking.trip[kind + "Landmark"], booking.trip[kind])}
+                {kind === "pickup" ? "Pickup" : "Drop"} {booking.trip[kind + "Label"] || tripAddress(booking.trip[kind + "Address"], booking.trip[kind + "Landmark"], booking.trip[kind])}
               </a>
             </p>)}
             {booking.trip.loading && <p>Loading · {booking.trip.loading.type} · {booking.trip.loading.weightKg} kg · {booking.trip.loading.helper ? "Helper required" : "No helper"} · {booking.trip.loading.description}</p>}
@@ -201,6 +228,7 @@ export function TransportDispatchDetail({ id }) {
 
           <fieldset disabled={busy} className={card + " grid gap-4"}>
             <legend className="px-1 font-bold">Admin actions</legend>
+            <p className="rounded-xl bg-slate-50 p-3 text-sm text-tn-muted">All verified and available drivers with a matching {booking.trip.vehicleName} vehicle in the correct city are shown.</p>
             {assignable && (
               <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => submit(event, current ? "reassign" : "assign", (form) => ({ vehicleId: Number(form.get("vehicleId")) }))}>
                 <label className="grid gap-1 text-sm">Eligible driver and vehicle
@@ -211,6 +239,7 @@ export function TransportDispatchDetail({ id }) {
                     ))}
                   </select>
                 </label>
+                {candidates.length === 0 && <p className="w-full text-sm text-tn-muted">No verified driver/vehicle is available for {booking.trip.vehicleName} in {booking.cityKey}.</p>}
                 <button className={actionButton} type="submit">{current ? "Reassign Driver" : "Assign Driver"}</button>
               </form>
             )}

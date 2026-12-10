@@ -15,18 +15,25 @@ test("Google adapter groups Places requests and uses the basic Routes response",
     if (String(url).includes("/places/")) return Response.json({ location: { longitude: 76, latitude: 23 }, formattedAddress: "Sample" });
     return Response.json({ routes: [{ distanceMeters: 1000, duration: "120s", polyline: { encodedPolyline: "_p~iF~ps|U_ulLnnqC" } }] });
   } });
-  const bounds = { west: 75, south: 22, east: 77, north: 24 };
+  const bounds = { west: 75, south: 22, east: 77, north: 24, centerLon: 76, centerLat: 23 };
   assert.equal((await provider.autocomplete("Sample", bounds, "token"))[0].placeId, "abc");
   assert.equal(JSON.parse(calls[0].options.body).sessionToken, "token");
-  assert.ok(JSON.parse(calls[0].options.body).locationRestriction.rectangle);
+  const autocompleteBody = JSON.parse(calls[0].options.body);
+  assert.deepEqual(autocompleteBody.locationBias.circle.center, { latitude: 23, longitude: 76 });
+  assert.equal(autocompleteBody.locationRestriction, undefined);
+  assert.ok(autocompleteBody.locationBias.circle.radius > 0);
   await provider.details("abc", "token");
   assert.equal(calls[1].url.searchParams.get("sessionToken"), "token");
-  assert.equal(calls[1].options.headers["X-Goog-FieldMask"], "formattedAddress,location");
+  assert.equal(calls[1].options.headers["X-Goog-FieldMask"], "displayName,formattedAddress,location,googleMapsUri");
   const route = await provider.route([76, 23], [76.1, 23.1]);
   assert.equal(route.distanceMetres, 1000);
   assert.equal(route.durationSeconds, 120);
   assert.equal(route.geometry.coordinates.length, 2);
-  assert.equal(JSON.parse(calls[2].options.body).routingPreference, "TRAFFIC_UNAWARE");
+  const routeRequest = JSON.parse(calls[2].options.body);
+  assert.equal(routeRequest.routingPreference, "TRAFFIC_UNAWARE");
+  assert.deepEqual(routeRequest.origin.location.latLng, { latitude: 23, longitude: 76 });
+  assert.deepEqual(routeRequest.destination.location.latLng, { latitude: 23.1, longitude: 76.1 });
+  assert.equal(calls[2].options.headers["X-Goog-FieldMask"], "routes.distanceMeters,routes.duration,routes.polyline.encodedPolyline");
 });
 
 test("Google router enforces per-operation limits, checks the polygon and reuses a signed route", async () => {

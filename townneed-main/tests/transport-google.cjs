@@ -154,6 +154,13 @@ async function run() {
       await input.fill("abc");
       await input.fill(value);
       await page.getByRole("button", { name: value, exact: true }).click();
+      // Selection performs an asynchronous backend Place Details request. Wait
+      // for that real selection to commit before editing the other field; this
+      // prevents Playwright from racing React's controlled-input update.
+      await input.waitFor({ state: "attached" });
+      await page.waitForFunction(({ label, value }) => Array.from(document.querySelectorAll("input[aria-label]")).some((element) => element.getAttribute("aria-label") === `${label} address search` && element.value === value), { label, value });
+      await page.getByRole("button", { name: `Confirm ${label} Location`, exact: true }).click();
+      await page.getByText(`${label} location confirmed.`, { exact: true }).waitFor();
     }
     await page.getByText("Routing temporarily unavailable").waitFor();
     assert.equal(calls.estimates, 0);
@@ -167,14 +174,16 @@ async function run() {
     assert.equal(calls.routes, 2);
     assert.equal(calls.estimates, 1);
     assert.equal(await page.evaluate(() => window.__transportMapFixture.polygons.length), 0);
-    assert.equal(await page.evaluate(() => window.__transportMapFixture.polylines.length), 1);
+    // The visible route is intentionally rendered as a white casing plus a
+    // purple foreground line for contrast on Google Maps.
+    assert.equal(await page.evaluate(() => window.__transportMapFixture.polylines.length), 2);
     await page.evaluate(() => {
       const marker = window.__transportMapFixture.markers.filter((item) => item.title === "Pickup" && item.map).at(-1);
       marker.emit("dragend", { latLng: { lat: () => 23.2, lng: () => 76.31 } });
     });
-    await page.waitForFunction(() => window.__transportMapFixture.polylines.length === 2);
+    await page.waitForFunction(() => window.__transportMapFixture.polylines.length === 4);
     await page.getByRole("button", { name: /Use current location/ }).click();
-    await page.waitForFunction(() => window.__transportMapFixture.polylines.length === 3);
+    await page.waitForFunction(() => window.__transportMapFixture.polylines.length === 6);
     for (const width of [1440, 768, 390]) {
       await page.setViewportSize({ width, height: 900 });
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
