@@ -4,6 +4,7 @@ const { getAuthSession, signJwt, verifyJwt } = require("../auth");
 const { activeServiceArea, validateTrip } = require("./location-router");
 const { TransportRequestError } = require("./transport-error");
 const { resolveFeeTaxConfig, applyFeeTax } = require("./fee-tax");
+const { bookingAssessment, requirement, walletAvailable, reserveWallet, settleWallet } = require("./wallet");
 
 const live = ["assigned", "confirmed"];
 const states = ["requested", "assigned", "confirmed", "picked_up", "completed", "cancelled"];
@@ -154,8 +155,24 @@ function bookingFor(db, id, userId) {
 
 async function dispatchView(db, booking) {
   const open = booking.assignments.find((assignment) => !assignment.releasedAt);
-  const vendor = open ? await db.vendor.findUnique({ where: { id: open.vendorId }, select: { whatsappNumber: true } }) : null;
-  return { ...booking, trip: { ...booking.trip, vehicleName: displayVehicleName(booking.trip?.vehicleName) }, shareWhatsApp: vendor?.whatsappNumber ?? null };
+  const [vendor, vehicle, hold, settlement] = await Promise.all([
+    open ? db.vendor.findUnique({ where: { id: open.vendorId }, select: { whatsappNumber: true } }) : null,
+    db.transportVehicleType.findUnique({ where: { id: booking.vehicleTypeId }, select: {
+      image: true, passengerCapacity: true, loadingCapacityKg: true, subcategory: { select: { image: true } },
+    } }),
+    db.transportWalletHold.findUnique({ where: { bookingId: booking.id }, select: { feeMinor: true, taxMinor: true } }),
+    booking.status === "completed" ? db.transportWalletEntry.findMany({
+      where: { bookingId: booking.id, kind: { in: ["fee", "tax", "reversal"] } },
+      select: { id: true, kind: true, amountMinor: true, feeRevenueMinor: true, taxMinor: true, createdAt: true },
+      orderBy: { createdAt: "asc" },
+    }) : [],
+  ]);
+  const settlementFeeMinor = settlement.reduce((total, entry) => total + entry.feeRevenueMinor, 0);
+  const settlementTaxMinor = settlement.reduce((total, entry) => total + entry.taxMinor, 0);
+  return { ...booking, trip: { ...booking.trip, vehicleName: displayVehicleName(booking.trip?.vehicleName) },
+    vehicle, walletDispatch: { hold, reservedMinor: (hold?.feeMinor ?? 0) + (hold?.taxMinor ?? 0), settlement,
+      settlementFeeMinor, settlementTaxMinor, settlementTotalMinor: settlementFeeMinor + settlementTaxMinor,
+      rule: requirement(booking) }, shareWhatsApp: vendor?.whatsappNumber ?? null };
 }
 
 async function claimVersion(tx, booking, version, changes) {
@@ -185,8 +202,9 @@ function eligible(vehicle, booking) {
     (!booking.trip.passengers || passengerCapacity >= booking.trip.passengers));
 }
 
-async function release(tx, current, reason) {
+async function release(tx, booking, current, reason, actor, complete = false) {
   if (!current) return;
+  await settleWallet(tx, booking, current, actor, complete, reason);
   await tx.transportAssignment.update({ where: { id: current.id }, data: { releasedAt: new Date(), releaseReason: reason } });
   await tx.transportReservation.deleteMany({ where: { assignmentId: current.id } });
 }
@@ -222,7 +240,7 @@ function customerRouter(getRoadRoute) {
     const expiresAt = new Date((Math.floor(Date.now() / 1000) + ttl) * 1000);
     const quote = {
       id: randomUUID(), cityKey: body.cityKey, vehicleTypeId,
-      trip: { ...input, distanceMetres: route.distanceMetres, durationSeconds: route.durationSeconds },
+      trip: { ...input, distanceMetres: route.distanceMetres, durationSeconds: route.durationSeconds, routeGeometry: route.geometry },
       fare, expiresAt,
     };
     const quoteToken = signJwt({ ...quote, type: "transport-fare-quote" }, fareQuoteKey(), ttl);
@@ -282,6 +300,7 @@ function customerRouter(getRoadRoute) {
         return tx.transportBooking.create({ data: {
           userId, quoteId, cityKey: quote.cityKey, vehicleTypeId: quote.vehicleTypeId, trip: quote.trip, fare: quote.fare,
           customerName, customerMobile: account.contactNumber,
+          walletAssessment: await bookingAssessment(tx, quote),
           history: { create: { toStatus: "requested", actor: `customer:${userId}`, event: "request" } },
         }, include: details });
       });
@@ -313,7 +332,7 @@ function customerRouter(getRoadRoute) {
     if (!["requested", ...live].includes(booking.status)) reject("This ride can no longer be cancelled online.", 409);
     const reason = text(req.body?.reason, 300, "cancellation reason");
     await claimVersion(tx, booking, booking.version, { status: "cancelled" });
-    await release(tx, booking.assignments.find((item) => !item.releasedAt), reason);
+    await release(tx, booking, booking.assignments.find((item) => !item.releasedAt), reason, `customer:${session.userId}`);
     await tx.transportHistory.create({ data: {
       bookingId: booking.id, fromStatus: booking.status, toStatus: "cancelled",
       actor: `customer:${session.userId}`, event: "cancel", reason,
@@ -392,14 +411,28 @@ function adminRouter(requireAdminSession) {
         where: { vehicleTypeId: booking.vehicleTypeId, active: true, verification: "verified",
           vendor: { availabilityStatus: "available", transportVerification: "verified",
             city: { equals: booking.cityKey, mode: "insensitive" } } },
-          include: { vendor: true, vehicleType: { include: { subcategory: { select: { label: true } } } } }, orderBy: { id: "asc" },
+          include: { vendor: { include: { transportWallet: true } }, vehicleType: { include: { subcategory: { select: { label: true } } } } }, orderBy: { id: "asc" },
       }),
       db.transportReservation.findMany({ where: { bookingId: { not: booking.id } } }),
     ]);
+    const hold = await db.transportWalletHold.findUnique({ where: { bookingId: booking.id } });
+    const walletRule = requirement(booking);
     const heldVendors = new Set(reservations.map(({ vendorId }) => vendorId));
     const heldVehicles = new Set(reservations.map(({ vehicleId }) => vehicleId));
     return vehicles.filter((vehicle) => !heldVendors.has(vehicle.vendorId) && !heldVehicles.has(vehicle.id))
-      .map(({ id, registrationNumber, vendor, vehicleType }) => ({ id, registrationNumber, vendorName: vendor.name, vehicleTypeName: displayVehicleName(vehicleType.subcategory.label) }));
+      .filter((vehicle) => eligible(vehicle, booking))
+      .map(({ id, registrationNumber, vendor, vehicleType }) => {
+        const wallet = vendor.transportWallet;
+        const ownReserve = hold?.vendorId === vendor.id ? hold.feeMinor + hold.taxMinor : 0;
+        const availableMinor = walletAvailable(wallet) + ownReserve;
+        return { id, registrationNumber, vendorName: vendor.name, vendorId: vendor.id,
+          vehicleTypeName: displayVehicleName(vehicleType.subcategory.label), availableMinor,
+          mobile: vendor.mobileNumber, city: vendor.city, verification: vendor.transportVerification, availability: vendor.availabilityStatus,
+          balanceMinor: wallet?.balanceMinor ?? 0, walletStatus: wallet ? (wallet.active ? "active" : "paused") : "unfunded",
+          afterReservationMinor: availableMinor - walletRule.total,
+          requiredMinor: walletRule.total, walletMinimumMinor: walletRule.minimum, walletEnforced: walletRule.enabled,
+          walletEligible: !walletRule.minimum || Boolean(wallet?.active && availableMinor >= walletRule.minimum) };
+      });
   }));
 
   router.post("/bookings/:id/actions", handle((db, req, admin) => db.$transaction(async (tx) => {
@@ -425,13 +458,14 @@ function adminRouter(requireAdminSession) {
         if (vehicle.id === current?.vehicleId) reject("Select a different vehicle to reassign.");
         changes.status = "assigned";
         await claimVersion(tx, booking, version, changes);
-        if (current) await release(tx, current, "Reassigned");
+        if (current) await release(tx, booking, current, "Reassigned", actor);
         const vendor = vehicle.vendor;
-        await tx.transportAssignment.create({ data: {
+        const assigned = await tx.transportAssignment.create({ data: {
           bookingId: booking.id, vendorId: vendor.id, vehicleId: vehicle.id, vendorName: vendor.name,
           mobile: vendor.mobileNumber, whatsapp: vendor.whatsappNumber, registrationNumber: vehicle.registrationNumber,
           createdBy: actor, reservation: { create: { bookingId: booking.id, vendorId: vendor.id, vehicleId: vehicle.id } },
         } });
+        await reserveWallet(tx, booking, vendor.id, assigned.id, actor);
         break;
       }
       case "confirm":
@@ -454,7 +488,7 @@ function adminRouter(requireAdminSession) {
         note = text(reason, 300, "decline reason");
         changes.status = "requested";
         await claimVersion(tx, booking, version, changes);
-        await release(tx, current, note);
+        await release(tx, booking, current, note, actor);
         break;
       case "pickup":
         requireCurrent();
@@ -467,7 +501,7 @@ function adminRouter(requireAdminSession) {
         if (booking.status !== "picked_up") reject("Mark pickup before completing the ride.", 409);
         changes.status = "completed";
         await claimVersion(tx, booking, version, changes);
-        await release(tx, current, "Trip completed");
+        await release(tx, booking, current, "Trip completed", actor, true);
         break;
       case "cash":
         if (booking.status !== "completed" || booking.cashCollectedAt) reject("Cash can be confirmed once for a completed ride.", 409);
@@ -478,7 +512,7 @@ function adminRouter(requireAdminSession) {
         note = text(reason, 300, "cancellation reason");
         changes.status = "cancelled";
         await claimVersion(tx, booking, version, changes);
-        await release(tx, current, note);
+        await release(tx, booking, current, note, actor);
         break;
       default:
         reject("Select a valid booking action.");

@@ -215,7 +215,7 @@ function createLocationRouter({ provider = createGoogleMapsProvider({ apiKey: pr
         JSON.stringify([pickup, drop]) !== JSON.stringify([summary.pickup, summary.drop])) {
       throw new TransportRequestError("Recalculate the route before requesting a fare.", 422);
     }
-    return { distanceMetres: summary.distanceMetres, durationSeconds: summary.durationSeconds };
+    return { distanceMetres: summary.distanceMetres, durationSeconds: summary.durationSeconds, geometry: summary.geometry };
   };
 
   router.post("/route", handle(async (db, req) => {
@@ -225,7 +225,12 @@ function createLocationRouter({ provider = createGoogleMapsProvider({ apiKey: pr
     const route = await fetchRoute(req, cityKey, pickup, drop);
 
     const { distanceMetres, durationSeconds } = route;
-    return { ...route, routeToken: signJwt({ type: "google-route", cityKey, pickup, drop, distanceMetres, durationSeconds }, routeKey, 900) };
+    const points = route.geometry?.coordinates || [];
+    // Bound the geometry embedded in the signed fare quote while keeping the route endpoints.
+    const step = Math.max(1, Math.ceil((points.length - 1) / 64));
+    const geometry = points.length > 1 ? { type: "LineString",
+      coordinates: points.filter((_, index) => index % step === 0 || index === points.length - 1) } : undefined;
+    return { ...route, routeToken: signJwt({ type: "google-route", cityKey, pickup, drop, distanceMetres, durationSeconds, geometry }, routeKey, 900) };
   }));
 
   return router;

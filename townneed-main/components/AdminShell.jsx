@@ -11,6 +11,7 @@ const links = [
   { href: "/admin/bookings", label: "Service Bookings", icon: ClipboardList, children: [{ href: "/admin/transport/bookings", label: "Transport Bookings", icon: Truck }] },
   { href: "/admin/transport", label: "Transport Management", icon: Truck },
   { href: "/admin/transport/drivers", label: "Transport Drivers", icon: UserRound },
+  { href: "/admin/transport/wallet", label: "Transport Wallet", icon: BarChart3 },
   { href: "/admin/vendors", label: "Vendors", icon: Users },
   { href: "/admin/services", label: "Services", icon: Wrench },
   { href: "/admin/categories", label: "Categories", icon: FolderTree },

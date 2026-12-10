@@ -43,9 +43,9 @@ function currentCustomer() {
   return account?.userId && account.exp > Date.now() / 1000 ? account : null;
 }
 
-async function ensureCustomerSession(contactNumber) {
+async function ensureCustomerSession(contactNumber, { renew = false } = {}) {
   const account = currentCustomer();
-  if (account?.contactNumber === contactNumber) return account;
+  if (!renew && account?.contactNumber === contactNumber) return account;
   const { data, token } = await transportRequest("/api/v1/auth/login", { method: "POST", body: { contactNumber } });
   window.sessionStorage.setItem(CUSTOMER_AUTH_STORAGE_KEY, JSON.stringify({ token, user: data }));
   return decodeJwtPayload(token) || data;
@@ -137,9 +137,18 @@ export function TransportCheckout({ cityKey, places, route, preferredSubcategory
       const trip = tripPayload(vehicle, form, cityKey, places);
       const quoteResponse = await transportRequest(transportPath + "/fare-estimate", { method: "POST", body: { ...trip, routeToken: route?.routeToken } });
       setQuote(quoteResponse.data);
-      const bookingResponse = await transportRequest(transportPath + "/bookings", {
+      const saveBooking = () => transportRequest(transportPath + "/bookings", {
         method: "POST", body: { quoteId: quoteResponse.data.id, quoteToken: quoteResponse.data.quoteToken, customerName: customerName.trim() },
       });
+      let bookingResponse;
+      try {
+        bookingResponse = await saveBooking();
+      } catch (failure) {
+        if (failure.status !== 401) throw failure;
+        // The server may reject a locally unexpired token after its signing key changes.
+        await ensureCustomerSession(normalizedPhone, { renew: true });
+        bookingResponse = await saveBooking();
+      }
       router.replace(`/transport/booking/success/${encodeURIComponent(bookingResponse.data.id)}`);
     } catch (failure) {
       setError(failure.message);

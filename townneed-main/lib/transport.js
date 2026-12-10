@@ -36,10 +36,14 @@ export const statusLabels = {
   picked_up: "Ride Started", completed: "Completed", cancelled: "Cancelled",
 };
 
-export function whatsappLink(booking, assignment) {
-  const digits = String(assignment.whatsapp || "").replace(/\D/g, "");
+export function whatsappMessageLink(rawNumber, message) {
+  const digits = String(rawNumber || "").replace(/\D/g, "");
   const number = digits.length === 10 ? "91" + digits : digits;
   if (!/^[1-9]\d{7,14}$/.test(number)) return null;
+  return { message, url: `https://wa.me/${number}?text=${encodeURIComponent(message)}` };
+}
+
+export function whatsappLink(booking, assignment) {
   const { trip, fare } = booking;
   const loading = trip.loading;
   const lines = [
@@ -61,6 +65,5 @@ export function whatsappLink(booking, assignment) {
     `Additional instructions: ${trip.instructions || "None"}`,
     "Please call the customer and confirm the booking and pickup location before proceeding to the pickup point.",
   ];
-  const message = lines.join("\n");
-  return { message, url: `https://wa.me/${number}?text=${encodeURIComponent(message)}` };
+  return whatsappMessageLink(assignment.whatsapp, lines.join("\n"));
 }

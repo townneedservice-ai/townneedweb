@@ -20,7 +20,7 @@ Object.assign(process.env, {
   JWT_SECRET: randomBytes(32).toString("hex"),
   TRANSPORT_SESSION_SECRET: randomBytes(32).toString("hex"),
   GOOGLE_MAPS_API_KEY: "",
-  TRANSPORT_MAP_DAILY_BUDGET: "8",
+  TRANSPORT_MAP_DAILY_BUDGET: "12",
   TELEGRAM_BOT_TOKEN: "",
   TELEGRAM_CHAT_ID: "",
   ADMIN_EMAIL: "transport-test@example.invalid",
@@ -29,6 +29,10 @@ Object.assign(process.env, {
 const { TransportRequestError } = require(path.join(backend, "backend/transport/transport-error"));
 let upstreamRequests = 0;
 const fixtureProvider = {
+  async reverse([longitude]) {
+    upstreamRequests++;
+    return longitude < 76.3 ? "Fixture Pickup" : "Fixture Drop";
+  },
   async autocomplete(query) {
     upstreamRequests++;
     const label = query.includes("Pickup") ? "Fixture Pickup" : "Fixture Drop";
@@ -161,6 +165,8 @@ async function run() {
       await customerPage.getByLabel(entry + " address search").fill("Fixture " + entry);
       await group.getByRole("button", { name: "Fixture " + entry, exact: true }).waitFor();
       await group.getByRole("button", { name: "Fixture " + entry, exact: true }).click();
+      await group.getByRole("button", { name: "Confirm " + entry + " Location", exact: true }).click();
+      await group.getByText(entry + " location confirmed.", { exact: true }).waitFor();
     }
     await customerPage.getByRole("status").filter({ hasText: "8.00 km" }).waitFor();
     await customerPage.locator("[name=goods]").fill("Boxes");
@@ -196,8 +202,14 @@ async function run() {
     assert.equal(await customerPage.evaluate(() => sessionStorage.getItem("townneed-auth")), null);
     await call(transport + "/bookings", { status: 401,
       data: { quoteId: publicQuote.id, quoteToken: publicQuote.quoteToken } });
-    await customerPage.getByRole("button", { name: "Confirm cash booking" }).click();
-    await customerPage.getByRole("heading", { name: "Booking request received" }).waitFor();
+    const inactiveToken = customer.token.split(".");
+    inactiveToken[2] = (inactiveToken[2][0] === "A" ? "B" : "A") + inactiveToken[2].slice(1);
+    await customerPage.evaluate((token) => sessionStorage.setItem("townneed-auth", JSON.stringify({ token })), inactiveToken.join("."));
+    const rejectedSession = customerPage.waitForResponse((response) =>
+      response.url().endsWith("/transport/bookings") && response.request().method() === "POST" && response.status() === 401);
+    await customerPage.getByRole("button", { name: /^Confirm Loading(?: Auto)? booking$/ }).click();
+    await rejectedSession;
+    await customerPage.getByRole("heading", { name: "Booking Successful!" }).waitFor();
     const { signJwt } = require(path.join(backend, "backend/auth"));
     const { createHmac } = require("node:crypto");
     const quoteKey = createHmac("sha256", process.env.TRANSPORT_SESSION_SECRET).update("transport-fare-quote").digest("hex");
@@ -238,14 +250,18 @@ async function run() {
     assert.equal(otherTrip.data.status, "cancelled");
 
     await adminPage.goto(origin + dispatch + trip.id);
-    await adminPage.locator("[name=vehicleId]").selectOption(String(vehicleId));
+    await adminPage.locator("input[name=vehicleId][value='" + vehicleId + "']").check();
+    await adminPage.getByText("Total required reservation", { exact: true }).waitFor();
+    await responsive(adminPage, "after-driver-selection");
     await adminPage.getByRole("button", { name: "Assign Driver", exact: true }).click();
-    await adminPage.getByRole("heading", { name: "Driver Assigned" }).waitFor();
+    await adminPage.getByRole("dialog", { name: "Confirm Driver Assignment" }).getByRole("button", { name: "Confirm Driver Assignment" }).click();
+    await adminPage.getByRole("heading", { name: "Assigned driver", exact: true }).waitFor();
     await adminPage.getByRole("button", { name: "Share on WhatsApp" }).click();
     const share = new URL(await adminPage.getByRole("link", { name: "Open WhatsApp" }).getAttribute("href"));
     assert.equal(share.origin + share.pathname, "https://wa.me/918888888880");
     const message = share.searchParams.get("text");
-    for (const value of [trip.id, contactNumber, "Fixture Pickup", "Fixture Drop", "8.00 km", "10 min", "₹156.00", "Payment: Cash", "Boxes", "Use the side gate"]) {
+    const riderReference = "#TN-" + trip.id.replace(/\D/g, "").slice(-5).padStart(5, "0");
+    for (const value of [riderReference, contactNumber, "Fixture Pickup", "Fixture Drop", "8.00 km", "10 min", "₹156.00", "Payment: Cash", "Boxes", "Use the side gate"]) {
       assert.ok(message.includes(value), "Missing message field: " + value);
     }
     assert.equal((message.match(/https:\/\/www\.google\.com\/maps\/search/g) || []).length, 2);
@@ -256,22 +272,25 @@ async function run() {
     assert.equal(afterShare.version, beforeShare.version);
     assert.equal((await call(transport + "/bookings/" + trip.id, { token: customer.token })).data.driver, null);
 
-    await adminPage.locator("[name=vehicleId]").selectOption(String(vendors[1].transportVehicles[0].id));
+    await adminPage.locator("input[name=vehicleId][value='" + vendors[1].transportVehicles[0].id + "']").check();
     await adminPage.getByRole("button", { name: "Reassign Driver" }).click();
-    await adminPage.getByText("Assigned driver · " + vendors[1].name, { exact: false }).waitFor();
+    await adminPage.getByRole("dialog", { name: "Confirm Driver Reassignment" }).getByRole("button", { name: "Confirm Driver Reassignment" }).click();
+    await adminPage.locator("section").filter({ has: adminPage.getByRole("heading", { name: "Assigned driver", exact: true }) }).getByText(vendors[1].name, { exact: true }).waitFor();
     const current = (await call(dispatch + trip.id, { token: admin.token })).data;
     await call(dispatch + trip.id + "/actions", { token: admin.token, status: 409, data: {
       action: "confirm", version: current.version, assignmentId: beforeShare.assignments[0].id, channel: "phone",
     } });
     await adminPage.locator("[name=channel]").selectOption("phone");
     await adminPage.getByRole("button", { name: "Confirm Driver Acceptance" }).click();
-    await adminPage.getByRole("heading", { name: "Booking Confirmed" }).waitFor();
+    await adminPage.getByRole("button", { name: "Mark Picked Up" }).waitFor();
     await customerPage.goto(origin + "/bookings?type=transport");
     await customerPage.getByText(vendors[1].name, { exact: false }).waitFor();
     await adminPage.getByRole("button", { name: "Mark Picked Up" }).click();
     await adminPage.getByRole("button", { name: "Mark Completed" }).click();
+    await adminPage.getByRole("dialog", { name: "Complete Ride" }).getByRole("button", { name: "Complete Ride" }).click();
     await adminPage.getByRole("button", { name: "Confirm Cash Collected" }).click();
-    await adminPage.getByText("Cash Collected", { exact: true }).waitFor();
+    await adminPage.getByRole("dialog", { name: "Confirm Cash Collected" }).getByRole("button", { name: "Confirm Cash Collected" }).click();
+    await adminPage.getByRole("status").filter({ hasText: "Cash collection recorded" }).waitFor();
     await customerPage.reload();
     const completedTransport = customerPage.locator("article").filter({ hasText: "Cash Collected" }).first();
     await completedTransport.getByText("Ride fare subtotal", { exact: true }).waitFor();
@@ -283,7 +302,7 @@ async function run() {
     await customerPage.getByText(existingBooking.data.reference || existingBooking.data.bookingId, { exact: true }).waitFor();
 
     await responsive(customerPage, "service-my-bookings");
-    while (upstreamRequests < 8) {
+    while (upstreamRequests < 12) {
       await call(transport + "/route", { data: { ...trial, drop: [76.5, 23.4 + upstreamRequests / 1000] } });
     }
     const limited = await fetch(api + prefix + transport + "/route", {
@@ -292,7 +311,7 @@ async function run() {
     });
     assert.equal(limited.status, 429);
     assert.ok(Number(limited.headers.get("retry-after")) > 0);
-    assert.equal(upstreamRequests, 8);
+    assert.equal(upstreamRequests, 12);
     await call(transport + "/fare-estimate", { data: quotedTrip });
     let cachedRateLimited = false;
     for (let attempt = 0; attempt < 31; attempt += 1) {
@@ -308,7 +327,7 @@ async function run() {
       assert.equal(response.status, 200);
     }
     assert.ok(cachedRateLimited, "Anonymous fare requests must also be rate limited");
-    assert.equal(upstreamRequests, 8);
+    assert.equal(upstreamRequests, 12);
     console.log("Transport Playwright passed: anonymous quotes, cash checkout, session reuse, rate limiting, manual dispatch, WhatsApp, private bookings, service regression, and seven widths.");
   } finally {
     if (browser) await browser.close();

@@ -1,0 +1,1 @@
+ALTER TABLE "TransportVehicleType" ADD COLUMN IF NOT EXISTS "displayOrder" INTEGER NOT NULL DEFAULT 0;

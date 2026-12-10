@@ -25,6 +25,9 @@ function googleFixture() {
   }
   class TestMap extends Observable {
     constructor(container) { super(); container.dataset.mapReady = "true"; state.maps.push(this); }
+    panTo(point) { this.center = point; }
+    getZoom() { return this.zoom || 12; }
+    setZoom(zoom) { this.zoom = zoom; }
     fitBounds(bounds) {
       if (!(bounds instanceof LatLngBounds) && Object.keys(bounds).some((key) => !["north", "south", "east", "west"].includes(key))) {
         throw new Error("Invalid map bounds");
@@ -165,7 +168,7 @@ async function run() {
     await page.getByText("Routing temporarily unavailable").waitFor();
     assert.equal(calls.estimates, 0);
     await page.getByRole("button", { name: "Retry road route" }).click();
-    for (const vehicle of ["Auto Rickshaw", "E-Rickshaw", "Taxi & Cab", "Loading Auto"]) {
+    for (const vehicle of ["Auto Rickshaw", "E-Rickshaw", "Taxi & Cab", "Loading"]) {
       await page.getByText(vehicle, { exact: true }).waitFor();
     }
     assert.equal(calls.suggestions, 2);
@@ -181,8 +184,12 @@ async function run() {
       const marker = window.__transportMapFixture.markers.filter((item) => item.title === "Pickup" && item.map).at(-1);
       marker.emit("dragend", { latLng: { lat: () => 23.2, lng: () => 76.31 } });
     });
+    await page.getByRole("button", { name: "Confirm Pickup Location" }).click();
     await page.waitForFunction(() => window.__transportMapFixture.polylines.length === 4);
-    await page.getByRole("button", { name: /Use current location/ }).click();
+    const gpsButton = page.getByRole("button", { name: /Use current location/ });
+    const gpsKind = (await gpsButton.textContent()).includes("Pickup") ? "Pickup" : "Drop";
+    await gpsButton.click();
+    await page.getByRole("button", { name: "Confirm " + gpsKind + " Location" }).click();
     await page.waitForFunction(() => window.__transportMapFixture.polylines.length === 6);
     for (const width of [1440, 768, 390]) {
       await page.setViewportSize({ width, height: 900 });
@@ -203,7 +210,7 @@ async function run() {
     const area = page.locator("form").filter({ has: page.getByLabel("Google service area boundary map") });
     await Promise.all([
       page.waitForResponse((response) => response.url().includes("/service-areas/agar") && response.request().method() === "PUT"),
-      area.getByRole("button", { name: "Save", exact: true }).click(),
+      area.getByRole("button", { name: "Save Service Area", exact: true }).click(),
     ]);
     assert.equal(calls.saves, 1);
     assert.equal(savedArea.boundary.coordinates[0].length, 5);

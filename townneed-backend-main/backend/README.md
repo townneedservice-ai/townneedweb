@@ -190,3 +190,100 @@ launch Node with `--dns-result-order=ipv4first --no-network-family-autoselection
 For rollback, restore the pre-change Git checkpoint `9b74afd` or the local
 pre-cleanup source checkpoint, reinstall the corresponding locked dependencies,
 and restart both processes. The database schema is unchanged.
+
+## Prepaid transport wallets
+
+Open `/admin/transport/wallet` for driver wallets, settings, transaction ledger
+and revenue. Use the existing admin session. Each wallet is keyed to the
+existing transport vendor ID, including vendors with more than one vehicle.
+
+- Create a cash, UPI or bank recharge after receipt of funds. A cash
+  reference is optional. Use the payment reference for UPI and bank transfer. Cash without a reference receives a generated receipt
+  reference. A stable submission ID and a unique payment-method/reference pair protect against
+  duplicate credits. Uploaded receipts are protected by admin authorization and
+  limited to a PDF, PNG or JPEG of 2 MB. A text recharge receipt is always available.
+- Wallet enforcement starts disabled. Set the global policy and any city
+  overrides before enabling it. Amounts are configured in rupees in the admin
+  UI and stored as integer paise. Insufficient funds block an enforced
+  assignment. Available balance is total balance minus the amount held for
+  active bookings.
+- Policy is frozen when a new INR booking is confirmed. Existing and
+  non-INR bookings are not charged through the wallet. The fee comes from the
+  confirmed fare. Tax defaults to no wallet deduction. Explicitly record the
+  approved settlement policy and approval reference to deduct platform-only
+  tax, or all snapshot tax assigned to TownNeed. Outstanding bookings keep
+  their frozen policy when settings change.
+- Assignment reserves the fee and approved tax. Reassignment transfers the
+  hold atomically. Cancellation or decline releases it. Completion deducts
+  the held fee and approved tax, writes separate ledger entries, and records
+  fee revenue in the same transaction. Cash collection is recorded separately.
+- A refund reduces available prepaid funds. Reversals reference the exact
+  original transaction and require a reason. Positive or negative adjustments
+  also require a reason. Ledger entries and uploaded receipts are append-only.
+- After settlement and cash confirmation, the booking detail page can show an
+  admin-only WhatsApp statement preview. The admin decides whether to open
+  WhatsApp or manually send the prepared message.
+
+### Wallet API
+
+All paths are under `/api/v1/admin/transport/wallet`. Amounts in JSON and exports
+are in paise.
+
+| Method | Path | Use |
+| --- | --- | --- |
+| GET | /drivers | Filtered and paginated driver wallets |
+| PATCH | /drivers/:id/status | Activate or pause a wallet |
+| GET, PUT | /settings | Global and city-specific policy |
+| POST | /recharges | Received payment, with optional multipart receipt |
+| POST | /drivers/:id/adjustments | Refunds, adjustments and reversals |
+| GET | /ledger | Search and filter by driver, city, vehicle, transaction type or date |
+| GET | /ledger.csv | Export filtered transactions |
+| GET | /ledger/:id/receipt | Download generated recharge receipt or uploaded attachment |
+| GET | /revenue | Earnings, recharges, tax, refunds, liabilities, holds and reconciliation |
+| GET | /statements/:bookingId | Data for a manual driver wallet statement |
+
+A driver with ₹200 prepaid and a booking with ₹25 platform fee and ₹5 approved
+tax has ₹170 available after assignment, while their total remains ₹200.
+Completing the ride leaves ₹170 total and ₹0 reserved. The platform earns ₹25
+and records ₹5 separately as tax. Reversing the ₹25 fee returns that amount to
+the wallet and reduces net platform revenue by ₹25.
+
+### Migration validation and rollback
+
+The checkout has two legacy snake_case Prisma migrations. The current
+application uses an active PascalCase schema. An empty database created solely
+by replaying the old migration history does not produce the active transport
+base. On an isolated database, generate the active pre-transport schema from
+commit `5af2ce2` with Prisma migrate diff, then apply these additive SQL files in
+order:
+
+1. `20261208000000_add_transport_configuration`
+2. `20261210000000_add_transport_fee_tax`
+3. `20261210005000_add_transport_vehicle_order`
+4. `20261210010000_add_transport_wallet`
+
+The third migration repairs the missing column for the existing vehicle ordering
+field. It is idempotent for active schemas where that column was already
+created. Historical migrations remain intact. Compare an existing environment's
+actual schema and applied migration metadata before selecting outstanding SQL.
+Production history and staging baselining require separate verification.
+Avoid `db push --accept-data-loss` for a financial database.
+
+For rollback, disable the policy globally and in any city overrides to stop
+new wallet assessments. Review active holds before reverting the app. Complete
+or cancel the affected bookings using the wallet-aware app, or agree on an
+audited settlement plan. Back up and keep the wallet tables and immutable
+ledger. Revert only the wallet-related source changes and regenerate the
+matching Prisma client. Historical settled trips and revenue stay in the ledger.
+
+Run the wallet API and browser test from `townneed-main` with
+`TOWNNEED_TRANSPORT_TEST_DATABASE_URL` pointing at a disposable loopback
+`townneed_transport_test` database with the active migrations applied:
+
+```text
+node tests/transport-wallet.cjs
+```
+
+Set `TOWNNEED_WALLET_ARTIFACTS` to a local directory for desktop/mobile
+screenshots. The test uses a private route fixture and never calls a Google
+Maps endpoint or sends WhatsApp messages.

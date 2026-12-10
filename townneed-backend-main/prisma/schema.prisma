@@ -53,6 +53,7 @@ model City {
 }
 
 model Vendor {
+  transportWallet TransportWallet?
   transportVehicles TransportVehicle[]
   transportAssignments TransportAssignment[]
   transportLicence Json?
@@ -343,6 +344,9 @@ model TransportFareQuote {
 }
 
 model TransportBooking {
+  walletAssessment Json?
+  walletHold TransportWalletHold?
+  walletEntries TransportWalletEntry[]
   id             String @id @default(uuid())
   userId         Int
   user           UserAccount @relation(fields: [userId], references: [id], onDelete: Restrict)
@@ -417,4 +421,74 @@ model TransportVerificationCode {
   hash      String
   expiresAt DateTime
   attempts  Int @default(0)
+}
+
+model TransportWallet {
+  vendorId      Int @id
+  vendor        Vendor @relation(fields: [vendorId], references: [id], onDelete: Restrict)
+  balanceMinor  Int @default(0)
+  reservedMinor Int @default(0)
+  active        Boolean @default(true)
+  version       Int @default(0)
+  entries       TransportWalletEntry[]
+  holds         TransportWalletHold[]
+}
+
+model TransportWalletSettings {
+  scope String @id
+  settings Json
+  updatedBy String
+  updatedAt DateTime @updatedAt
+}
+
+model TransportWalletHold {
+  bookingId  String @id
+  booking    TransportBooking @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  vendorId   Int
+  wallet     TransportWallet @relation(fields: [vendorId], references: [vendorId], onDelete: Restrict)
+  feeMinor   Int
+  taxMinor   Int
+  createdAt  DateTime @default(now())
+
+  @@index([vendorId])
+}
+
+model TransportWalletEntry {
+  id              String @id @default(uuid())
+  requestKey      String @unique
+  submissionId    String? @unique
+  vendorId        Int
+  wallet          TransportWallet @relation(fields: [vendorId], references: [vendorId], onDelete: Restrict)
+  bookingId       String?
+  booking         TransportBooking? @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  cityKey         String?
+  vehicleTypeId   Int?
+  kind            String
+  amountMinor     Int
+  beforeMinor     Int
+  afterMinor      Int
+  reservedMinor   Int
+  feeRevenueMinor Int @default(0)
+  taxMinor        Int @default(0)
+  reversalOfId    String? @unique
+  reversalOf      TransportWalletEntry? @relation("WalletReversal", fields: [reversalOfId], references: [id], onDelete: Restrict)
+  reversedBy      TransportWalletEntry? @relation("WalletReversal")
+  paymentMethod   String?
+  paymentReference String?
+  paymentReceivedAt DateTime?
+  receipt         TransportWalletReceipt?
+  admin           String
+  remarks         String?
+  createdAt       DateTime @default(now())
+
+  @@index([vendorId, createdAt])
+  @@index([kind, createdAt])
+  @@index([bookingId])
+}
+
+model TransportWalletReceipt {
+  entryId String @id
+  entry TransportWalletEntry @relation(fields: [entryId], references: [id], onDelete: Restrict)
+  mimeType String
+  bytes Bytes
 }
