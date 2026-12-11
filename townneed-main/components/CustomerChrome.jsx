@@ -76,9 +76,19 @@ function HeaderCitySelect() {
   useEffect(() => {
     setCity(readServiceCity(document.cookie));
     const controller = new AbortController();
-    apiJson("/api/v1/cities", { signal: controller.signal })
+    apiJson("/api/v1/customer/cities", { signal: controller.signal })
       .then(({ data }) => {
-        if (!controller.signal.aborted) setCities(Array.isArray(data) ? data : []);
+        if (!controller.signal.aborted) {
+          const available = Array.isArray(data) ? data : [];
+          const names = available.map((item) => typeof item === "string" ? item : item.name).filter(Boolean);
+          setCities(names);
+          const saved = readServiceCity(document.cookie);
+          if (saved && !names.some((name) => name.toLowerCase() === saved.toLowerCase())) {
+            saveServiceCity("");
+            setCity("");
+            window.dispatchEvent(new CustomEvent(SERVICE_CITY_CHANGED, { detail: "" }));
+          }
+        }
       })
       .catch(() => {
         if (!controller.signal.aborted) setCities([]);
@@ -118,14 +128,14 @@ function HeaderCitySelect() {
     <div ref={dropdownRef} className="relative hidden shrink-0 md:block">
       <button type="button" aria-haspopup="listbox" aria-expanded={isOpen} onClick={() => setIsOpen((current) => !current)} className="flex h-9 items-center gap-1.5 rounded-full border border-tn-border bg-white px-2.5 py-1.5 text-[11px] font-semibold text-tn-blue-deep shadow-sm transition-colors hover:border-tn-blue lg:h-12 lg:px-4 lg:text-[14px]">
         <MapPin aria-hidden="true" className="h-4 w-4 text-tn-blue" strokeWidth={2.2} />
-        <span className="max-w-[92px] truncate lg:max-w-[115px]">{city || "Select City"}</span>
+        <span className="max-w-[92px] truncate capitalize lg:max-w-[115px]">{city || "Select City"}</span>
         <ChevronDown aria-hidden="true" className={`h-3.5 w-3.5 text-tn-muted transition-transform ${isOpen ? "rotate-180" : ""}`} />
       </button>
       {isOpen ? (
-        <div role="listbox" aria-label="Select city" className="absolute left-0 top-[calc(100%+8px)] z-[70] max-h-64 min-w-full overflow-y-auto rounded-[14px] border border-tn-border bg-white p-1.5 shadow-[0_18px_40px_rgba(13,38,96,0.18)]">
-          <button type="button" role="option" aria-selected={!city} onClick={() => selectCity("")} className={`block min-h-10 w-full rounded-lg px-3 py-2 text-left text-[13px] font-semibold hover:bg-tn-blue-tint/50 ${!city ? "bg-tn-blue-tint text-tn-blue-deep" : "text-tn-muted"}`}>Select City</button>
+        <div role="listbox" aria-label="Select city" className="absolute left-0 top-[calc(100%+8px)] z-[70] max-h-72 w-48 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-[14px] border border-tn-border bg-white p-1.5 shadow-[0_18px_40px_rgba(13,38,96,0.18)]">
+          <button type="button" role="option" aria-selected={!city} onClick={() => selectCity("")} className={`block min-h-10 w-full whitespace-nowrap rounded-lg px-3 py-2 text-left text-[13px] font-semibold hover:bg-tn-blue-tint/50 ${!city ? "bg-tn-blue-tint text-tn-blue-deep" : "text-tn-muted"}`}>Select City</button>
           {availableCities.map((name) => (
-            <button key={name} type="button" role="option" aria-selected={city === name} onClick={() => selectCity(name)} className={`block min-h-10 w-full rounded-lg px-3 py-2 text-left text-[13px] font-semibold hover:bg-tn-blue-tint/50 ${city === name ? "bg-tn-blue-tint text-tn-blue-deep" : "text-tn-muted"}`}>
+            <button key={name} type="button" role="option" aria-selected={city === name} onClick={() => selectCity(name)} className={`block min-h-10 w-full whitespace-nowrap rounded-lg px-3 py-2 text-left text-[13px] font-semibold capitalize hover:bg-tn-blue-tint/50 ${city === name ? "bg-tn-blue-tint text-tn-blue-deep" : "text-tn-muted"}`}>
               {name}
             </button>
           ))}

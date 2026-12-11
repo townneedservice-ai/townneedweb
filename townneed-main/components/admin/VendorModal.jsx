@@ -56,8 +56,7 @@ const AVAILABILITY_OPTIONS = [
 ];
 
 function isValidMobileNumber(value) {
-  const digitsOnly = String(value || "").replace(/[^\d]/g, "");
-  return digitsOnly.length >= 10;
+  return /^\d{10}$/.test(String(value || ""));
 }
 
 export function SubcategoryDropdown({ value, onChange, options, disabled }) {
@@ -272,7 +271,7 @@ export function VendorModal({ open, editingVendor, onClose, onSaved }) {
     setActionError("");
   }, [open, editingVendor]);
 
-  const categoryOptions = catalog.categories;
+  const categoryOptions = catalog.categories.filter((option) => !["transport", "transport services"].includes(String(option.label || "").trim().toLowerCase()));
   const selectedCategory = categoryOptions.find((item) => item.label === form.category) || null;
   const subcategoryOptions = useMemo(
     () => catalog.subcategories.filter((item) => item.parentId === selectedCategory?.id),
@@ -335,7 +334,12 @@ export function VendorModal({ open, editingVendor, onClose, onSaved }) {
     }
 
     if (!isValidMobileNumber(form.mobileNumber)) {
-      setActionError("Enter a valid mobile number.");
+      setActionError("Mobile number must contain exactly 10 digits.");
+      return;
+    }
+
+    if (form.whatsappNumber.trim() && !isValidMobileNumber(form.whatsappNumber)) {
+      setActionError("WhatsApp number must contain exactly 10 digits.");
       return;
     }
 
@@ -516,8 +520,13 @@ export function VendorModal({ open, editingVendor, onClose, onSaved }) {
                   Mobile number <span className="text-red-600">*</span>
                 </label>
                 <input
+                  type="tel"
+                  inputMode="numeric"
+                  minLength={10}
+                  maxLength={10}
+                  pattern="[0-9]{10}"
                   value={form.mobileNumber}
-                  onChange={(event) => setForm((current) => ({ ...current, mobileNumber: event.target.value }))}
+                  onChange={(event) => setForm((current) => ({ ...current, mobileNumber: event.target.value.replace(/\D/g, "").slice(0, 10) }))}
                   className="w-full rounded-[12px] border border-tn-border bg-white px-4 py-3 text-[14px] text-tn-ink outline-none transition-colors focus:border-tn-blue"
                   placeholder="98xxxxxx21"
                 />
@@ -525,8 +534,13 @@ export function VendorModal({ open, editingVendor, onClose, onSaved }) {
               <div>
                 <label className="mb-2 block text-[13px] font-semibold text-tn-ink">WhatsApp number</label>
                 <input
+                  type="tel"
+                  inputMode="numeric"
+                  minLength={10}
+                  maxLength={10}
+                  pattern="[0-9]{10}"
                   value={form.whatsappNumber}
-                  onChange={(event) => setForm((current) => ({ ...current, whatsappNumber: event.target.value }))}
+                  onChange={(event) => setForm((current) => ({ ...current, whatsappNumber: event.target.value.replace(/\D/g, "").slice(0, 10) }))}
                   className="w-full rounded-[12px] border border-tn-border bg-white px-4 py-3 text-[14px] text-tn-ink outline-none transition-colors focus:border-tn-blue"
                   placeholder="98xxxxxx21"
                 />

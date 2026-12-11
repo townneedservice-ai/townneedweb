@@ -32,6 +32,7 @@ function StatusPill({ status }) {
 
 export function AdminVendorsClient() {
   const [vendors, setVendors] = useState([]);
+  const [serviceCities, setServiceCities] = useState([]);
   const [summary, setSummary] = useState({
     online: 0,
     busy: 0,
@@ -42,6 +43,9 @@ export function AdminVendorsClient() {
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
+  const [cityFilter, setCityFilter] = useState("all");
+  const [page, setPage] = useState(1);
+  const pageSize = 10;
   const [modalOpen, setModalOpen] = useState(false);
   const [editingVendor, setEditingVendor] = useState(null);
   const [deletingId, setDeletingId] = useState(null);
@@ -49,8 +53,12 @@ export function AdminVendorsClient() {
   const loadVendors = async () => {
     setLoading(true);
     try {
-      const result = await apiJson("/api/v1/admin/vendors");
+      const [result, citiesResult] = await Promise.all([
+        apiJson("/api/v1/admin/vendors"),
+        apiJson("/api/v1/cities"),
+      ]);
       setVendors(Array.isArray(result.data) ? result.data : []);
+      setServiceCities(Array.isArray(citiesResult.data) ? citiesResult.data : []);
       setSummary(result.summary || summary);
       setError("");
     } catch (loadError) {
@@ -74,10 +82,24 @@ export function AdminVendorsClient() {
           .filter(Boolean)
           .some((value) => String(value).toLowerCase().includes(normalizedQuery));
       const matchesStatus = statusFilter === "all" || vendor.status === statusFilter;
+      const matchesCity = cityFilter === "all" || String(vendor.city || "").toLowerCase() === cityFilter.toLowerCase();
 
-      return matchesQuery && matchesStatus;
+      return matchesQuery && matchesStatus && matchesCity;
     });
-  }, [vendors, query, statusFilter]);
+  }, [vendors, query, statusFilter, cityFilter]);
+
+  const cities = useMemo(() => Array.from(new Set([...serviceCities, ...vendors.map((vendor) => String(vendor.city || "").trim())].filter(Boolean)))
+    .sort((a, b) => a.localeCompare(b)), [vendors, serviceCities]);
+  const totalPages = Math.max(1, Math.ceil(filteredVendors.length / pageSize));
+  const visibleVendors = useMemo(() => filteredVendors.slice((page - 1) * pageSize, page * pageSize), [filteredVendors, page]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [query, statusFilter, cityFilter]);
+
+  useEffect(() => {
+    setPage((current) => Math.min(current, totalPages));
+  }, [totalPages]);
 
   const openCreateModal = () => {
     setEditingVendor(null);
@@ -155,6 +177,11 @@ export function AdminVendorsClient() {
           placeholder="Search vendors, zones, badges..."
           className="min-w-[240px] flex-1 rounded-[12px] border border-tn-border bg-white px-4 py-3 text-[14px] text-tn-ink outline-none transition-colors focus:border-tn-blue"
         />
+        <select value={cityFilter} onChange={(event) => setCityFilter(event.target.value)} aria-label="Filter vendors by city"
+          className="min-w-[180px] rounded-[12px] border border-tn-border bg-white px-4 py-3 text-[14px] text-tn-ink outline-none focus:border-tn-blue">
+          <option value="all">All cities</option>
+          {cities.map((city) => <option value={city} key={city}>{city}</option>)}
+        </select>
         <div className="flex flex-wrap gap-2">
           {[
             ["all", "All"],
@@ -204,7 +231,7 @@ export function AdminVendorsClient() {
                 </td>
               </tr>
             ) : (
-              filteredVendors.map((vendor) => (
+              visibleVendors.map((vendor) => (
                 <tr key={vendor.id} className="border-b border-tn-border last:border-b-0">
                   <td className="px-4 py-3.5 text-[13.5px] font-semibold">
                     <Link href={`/admin/vendors/${vendor.id}`} className="flex items-center gap-3 hover:text-tn-blue-deep">
@@ -263,6 +290,15 @@ export function AdminVendorsClient() {
           </tbody>
         </table>
       </div>
+
+      {!loading && filteredVendors.length > 0 && <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-[13px] text-tn-muted">
+        <span>Showing {(page - 1) * pageSize + 1}-{Math.min(page * pageSize, filteredVendors.length)} of {filteredVendors.length}</span>
+        <div className="flex items-center gap-2">
+          <button type="button" className="tn-btn tn-btn-ghost py-2 text-[13px]" disabled={page === 1} onClick={() => setPage((current) => current - 1)}>Previous</button>
+          <span className="font-semibold text-tn-blue-deep">Page {page} of {totalPages}</span>
+          <button type="button" className="tn-btn tn-btn-ghost py-2 text-[13px]" disabled={page === totalPages} onClick={() => setPage((current) => current + 1)}>Next</button>
+        </div>
+      </div>}
 
       <VendorModal open={modalOpen} editingVendor={editingVendor} onClose={closeModal} onSaved={handleSaved} />
     </AdminShell>

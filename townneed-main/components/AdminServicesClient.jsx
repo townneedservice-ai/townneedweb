@@ -55,21 +55,17 @@ function VendorPicker({ categoryLabel, subcategoryLabels, vendorId, vendorName, 
   }, []);
 
   useEffect(() => {
-    if (!categoryLabel) {
-      setVendors([]);
-      return undefined;
-    }
-
     let active = true;
     setLoading(true);
 
     const timer = setTimeout(async () => {
       try {
-        const params = new URLSearchParams({ category: categoryLabel });
+        const params = new URLSearchParams();
+        if (categoryLabel) params.set("category", categoryLabel);
         if (search.trim()) params.set("search", search.trim());
 
         const result = await apiJson(`/api/v1/vendors?${params.toString()}`);
-        const allVendors = Array.isArray(result.data) ? result.data : [];
+        const allVendors = (Array.isArray(result.data) ? result.data : []).filter((vendor) => !["transport", "transport services"].includes(String(vendor.category || "").trim().toLowerCase()));
         const matched =
           subcategoryLabels.length === 0
             ? allVendors
@@ -88,7 +84,7 @@ function VendorPicker({ categoryLabel, subcategoryLabels, vendorId, vendorName, 
     };
   }, [categoryLabel, subcategoryLabels, search]);
 
-  const disabled = !categoryLabel;
+  const disabled = false;
 
   return (
     <div ref={rootRef} className="relative">
@@ -99,7 +95,7 @@ function VendorPicker({ categoryLabel, subcategoryLabels, vendorId, vendorName, 
         className="flex w-full items-center justify-between gap-3 rounded-[12px] border border-tn-border bg-white px-4 py-3 text-left text-[14px] text-tn-ink outline-none transition-colors focus:border-tn-blue disabled:cursor-not-allowed disabled:bg-tn-surface"
       >
         <span className="min-w-0 flex-1 truncate">{vendorName || "Select vendor"}</span>
-        <span className="shrink-0 text-[12px] font-semibold text-tn-muted">{disabled ? "Pick category first" : "Change"}</span>
+        <span className="shrink-0 text-[12px] font-semibold text-tn-muted">Change</span>
       </button>
 
       {open && !disabled ? (
@@ -118,7 +114,7 @@ function VendorPicker({ categoryLabel, subcategoryLabels, vendorId, vendorName, 
               <div className="px-3 py-3 text-[13px] text-tn-muted">Searching vendors...</div>
             ) : vendors.length === 0 ? (
               <div className="px-3 py-3">
-                <p className="text-[13px] text-tn-muted">No vendors available for this category.</p>
+                <p className="text-[13px] text-tn-muted">No vendors available.</p>
                 <button
                   type="button"
                   onClick={() => {
@@ -193,7 +189,7 @@ function ServiceModal({ open, editingService, onClose, onSaved }) {
     setActionError("");
   }, [open, editingService]);
 
-  const categoryOptions = catalog.categories;
+  const categoryOptions = catalog.categories.filter((option) => !["transport", "transport services"].includes(String(option.label || "").trim().toLowerCase()));
   const selectedCategory = categoryOptions.find((item) => String(item.id) === String(form.categoryId)) || null;
   const subcategoryOptions = useMemo(
     () => catalog.subcategories.filter((item) => item.parentId === selectedCategory?.id),
@@ -226,7 +222,12 @@ function ServiceModal({ open, editingService, onClose, onSaved }) {
   };
 
   const handleVendorSelect = (vendor) => {
-    setForm((current) => ({ ...current, vendorId: String(vendor.id), vendorName: vendor.name, vendorCity: vendor.city || "" }));
+    const category = categoryOptions.find((item) => item.label.toLowerCase() === String(vendor.category || "").toLowerCase()) || null;
+    const vendorSubcategories = Array.isArray(vendor.subcategories) ? vendor.subcategories : [];
+    const nextSubcategories = category
+      ? catalog.subcategories.filter((item) => item.parentId === category.id && vendorSubcategories.some((label) => label.toLowerCase() === item.label.toLowerCase())).map((item) => item.label)
+      : vendorSubcategories;
+    setForm((current) => ({ ...current, vendorId: String(vendor.id), vendorName: vendor.name, vendorCity: vendor.city || "", categoryId: category ? String(category.id) : "", categoryLabel: category?.label || vendor.category || "", subcategoryLabels: nextSubcategories }));
   };
 
   const handleImageSelect = (file) => {
@@ -347,6 +348,21 @@ function ServiceModal({ open, editingService, onClose, onSaved }) {
         </div>
 
         <form onSubmit={handleSubmit} className="mt-6 space-y-4">
+          <div>
+            <label className="mb-2 block text-[13px] font-semibold text-tn-ink">
+              Select Vendor <span className="text-red-600">*</span>
+            </label>
+            <VendorPicker
+              categoryLabel={form.categoryLabel}
+              subcategoryLabels={form.subcategoryLabels}
+              vendorId={form.vendorId}
+              vendorName={form.vendorName}
+              onSelect={handleVendorSelect}
+              onCreateVendor={() => setVendorModalOpen(true)}
+            />
+            <div className="mt-2 text-[12px] text-tn-muted">Select a vendor first. Category, subcategories and city will be filled automatically.</div>
+          </div>
+
           <div className="grid gap-4 md:grid-cols-2">
             <div>
               <label className="mb-2 block text-[13px] font-semibold text-tn-ink">
@@ -355,6 +371,7 @@ function ServiceModal({ open, editingService, onClose, onSaved }) {
               <select
                 value={form.categoryId}
                 onChange={handleCategoryChange}
+                disabled={!form.vendorId}
                 className="w-full rounded-[12px] border border-tn-border bg-white px-4 py-3 text-[14px] text-tn-ink outline-none transition-colors focus:border-tn-blue"
                 required
               >
@@ -376,24 +393,9 @@ function ServiceModal({ open, editingService, onClose, onSaved }) {
                 value={form.subcategoryLabels}
                 onChange={handleSubcategoriesChange}
                 options={subcategoryOptions}
-                disabled={!form.categoryId || subcategoryOptions.length === 0}
+                disabled={!form.vendorId || !form.categoryId || subcategoryOptions.length === 0}
               />
             </div>
-          </div>
-
-          <div>
-            <label className="mb-2 block text-[13px] font-semibold text-tn-ink">
-              Select Vendor <span className="text-red-600">*</span>
-            </label>
-            <VendorPicker
-              categoryLabel={form.categoryLabel}
-              subcategoryLabels={form.subcategoryLabels}
-              vendorId={form.vendorId}
-              vendorName={form.vendorName}
-              onSelect={handleVendorSelect}
-              onCreateVendor={() => setVendorModalOpen(true)}
-            />
-            <div className="mt-2 text-[12px] text-tn-muted">Only existing vendors in this category can be selected.</div>
           </div>
 
           <div>
@@ -503,7 +505,7 @@ function ServiceModal({ open, editingService, onClose, onSaved }) {
         onSaved={({ vendor } = {}) => {
           setVendorModalOpen(false);
           if (vendor?.id) {
-            setForm((current) => ({ ...current, vendorId: String(vendor.id), vendorName: vendor.name, vendorCity: vendor.city || "" }));
+            handleVendorSelect(vendor);
           }
         }}
       />

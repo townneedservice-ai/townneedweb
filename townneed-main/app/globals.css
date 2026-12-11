@@ -4,6 +4,12 @@
 
 :root {
   color-scheme: light;
+  /* Offline-safe equivalents of the previous Google font roles. The browser
+     uses the local face when available and never blocks a production build on
+     a remote font download. */
+  --font-display: "Trebuchet MS", Arial, sans-serif;
+  --font-body: Arial, Helvetica, sans-serif;
+  --font-mono: Consolas, "Courier New", monospace;
 }
 
 * {

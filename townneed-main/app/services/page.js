@@ -12,6 +12,11 @@ import { categories as fallbackCategories, categoryImages } from "@/lib/site-dat
 
 const fallbackServices = [];
 
+function isTransportCategory(category) {
+  const label = String(category?.categoryLabel || category?.label || category?.name || "").trim().toLowerCase();
+  return category?.bookingType === "transport" || label === "transport" || label === "transport services";
+}
+
 function ArrowRightIcon({ className }) {
   return (
     <svg viewBox="0 0 20 20" fill="none" aria-hidden="true" className={className}>
@@ -50,14 +55,21 @@ function ServiceCard({ item, categoryIconMap, city }) {
     serviceId: String(item.id),
     city,
   });
-  const bookingHref = `/booking?${bookingParams}`;
+  const isTransportService = item.bookingType === "transport"
+    || item.categoryLabel === "Transport Services"
+    || item.categoryLabel === "Transport"
+    || item.name === "Transport Services"
+    || Boolean(item.transportSubcategoryId);
+  const bookingHref = isTransportService
+    ? "/transport" + (item.transportSubcategoryId ? `?subcategory=${item.transportSubcategoryId}` : "")
+    : `/booking?${bookingParams}`;
   const photoSrc = item.image || categoryImages[item.categoryLabel];
   const categoryIcon = categoryIconMap[item.categoryLabel];
   const price = formatMoney(item.price);
   const mrp = formatMoney(item.mrp);
 
   return (
-    <div className="group relative overflow-hidden flex flex-col gap-5 rounded-[24px] border border-tn-border bg-white p-4 shadow-[0_1px_2px_rgba(16,19,26,0.05)] transition-all duration-300 hover:-translate-y-2 hover:border-tn-blue/40 hover:shadow-[0_24px_50px_-18px_rgba(5,84,251,0.28)] animate-fade-in-up sm:flex-row sm:items-center sm:p-0">
+    <div className={`group relative overflow-hidden flex flex-col gap-5 rounded-[24px] border border-tn-border bg-white p-4 shadow-[0_1px_2px_rgba(16,19,26,0.05)] transition-all duration-300 hover:-translate-y-2 hover:border-tn-blue/40 hover:shadow-[0_24px_50px_-18px_rgba(5,84,251,0.28)] animate-fade-in-up sm:flex-row sm:items-center sm:p-0 ${isTransportService ? "cursor-pointer" : ""}`} onClick={(event) => { if (isTransportService && !event.target.closest("a,button")) window.location.assign(bookingHref); }}>
       <div className="w-full sm:w-auto sm:shrink-0">
         <div className="relative w-full overflow-hidden rounded-[20px] bg-gradient-to-br from-tn-blue to-tn-blue-deep shadow-[0_10px_22px_-8px_rgba(5,84,251,0.5)] sm:w-[220px]">
           {photoSrc ? (
@@ -83,7 +95,7 @@ function ServiceCard({ item, categoryIconMap, city }) {
 
       <div className="min-w-0 flex-1 sm:py-4">
         <div className="flex flex-wrap items-center gap-2.5">
-          <h4 className="text-[19px] font-bold leading-snug text-tn-ink sm:text-[22px] sm:leading-normal">{item.name}</h4>
+          <h4 className="text-[19px] font-bold leading-snug text-tn-ink sm:text-[22px] sm:leading-normal">{isTransportService ? <Link href={bookingHref} className="hover:text-tn-blue">{item.name}</Link> : item.name}</h4>
         </div>
 
         <div className="mt-2 flex flex-wrap items-center gap-2 text-[13.5px] font-semibold text-tn-blue-deep sm:mt-1">
@@ -157,12 +169,18 @@ function ServicesContent() {
   }, [urlCategory]);
 
   useEffect(() => {
+    if (urlCategory !== "all" && isTransportCategory({ label: urlCategory })) {
+      router.replace("/transport");
+    }
+  }, [router, urlCategory]);
+
+  useEffect(() => {
     const controller = new AbortController();
     const options = { signal: controller.signal };
 
     const savedCity = readServiceCity(document.cookie);
-    apiJson("/api/v1/cities", options).then(({ data }) => {
-      const supported = Array.isArray(data) ? data : [];
+    apiJson("/api/v1/customer/cities", options).then(({ data }) => {
+      const supported = Array.isArray(data) ? data.map((item) => typeof item === "string" ? item : item.name).filter(Boolean) : [];
       setCities(supported.length ? supported : (savedCity ? [savedCity] : []));
       const selected = supported.find((name) => name.toLowerCase() === savedCity.toLowerCase()) || savedCity || "";
       setLoading(Boolean(selected));
@@ -179,7 +197,7 @@ function ServicesContent() {
     });
 
     apiJson("/api/v1/meta", options).then((result) => {
-      if (result.categories?.length) setCategories(result.categories);
+      if (result.categories?.length) setCategories(result.categories.filter((category) => !isTransportCategory(category)));
     }).catch(() => {});
 
     function applyFirstCity(event) {
@@ -203,7 +221,7 @@ function ServicesContent() {
     const controller = new AbortController();
     apiJson(`/api/v1/services?city=${encodeURIComponent(city)}`, { signal: controller.signal })
       .then(({ data }) => {
-        if (!controller.signal.aborted) setServices(Array.isArray(data) ? data : fallbackServices);
+        if (!controller.signal.aborted) setServices(Array.isArray(data) ? data.filter((service) => !isTransportCategory(service)) : fallbackServices);
       })
       .catch(() => {
         if (!controller.signal.aborted) setServicesError("Could not load services for this city.");
@@ -263,6 +281,10 @@ function ServicesContent() {
       return;
     }
 
+    if (isTransportCategory(categories.find((category) => category.label === value))) {
+      router.push("/transport");
+      return;
+    }
     router.replace(`/services?category=${encodeURIComponent(value)}`, { scroll: false });
   }
 

@@ -30,6 +30,9 @@ model WhatsappQuickButton {
 }
 
 model Category {
+  cityPriorities CategoryCityPriority[]
+  bookingType CatalogBookingType @default(service)
+  transportVehicleType TransportVehicleType?
   id        Int      @id @default(autoincrement())
   label     String
   meta      String
@@ -44,11 +47,33 @@ model Category {
 }
 
 model City {
+  transportServiceArea TransportServiceArea?
+  categoryPriorities CategoryCityPriority[]
+
   key  String @id
   name String
 }
 
+model CategoryCityPriority {
+  cityKey    String
+  categoryId Int
+  priority   Int      @default(0)
+  updatedAt  DateTime @updatedAt
+  city       City     @relation(fields: [cityKey], references: [key], onDelete: Cascade)
+  category   Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  @@id([cityKey, categoryId])
+  @@index([categoryId])
+  @@index([cityKey, priority])
+}
+
 model Vendor {
+  transportWallet TransportWallet?
+  transportVehicles TransportVehicle[]
+  transportAssignments TransportAssignment[]
+  transportLicence Json?
+  transportVerification TransportVerification @default(pending)
+
   id         Int      @id @default(autoincrement())
   name       String   @unique
   category   String
@@ -204,6 +229,9 @@ model BookingAssignment {
 }
 
 model UserAccount {
+  transportQuotes TransportFareQuote[]
+  transportBookings TransportBooking[]
+  transportVerificationCode TransportVerificationCode?
   id            Int       @id @default(autoincrement())
   fullName      String
   contactNumber String    @unique
@@ -212,4 +240,270 @@ model UserAccount {
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @default(now()) @updatedAt
   bookings      Booking[]
+}
+
+enum CatalogBookingType {
+  service
+  transport
+}
+
+enum TransportVerification {
+  pending
+  verified
+  rejected
+}
+
+model TransportVehicleType {
+  id                Int       @id @default(autoincrement())
+  subcategoryId     Int       @unique
+  subcategory       Category  @relation(fields: [subcategoryId], references: [id], onDelete: Restrict)
+  displayOrder      Int       @default(0)
+  description       String?
+  image             String?
+  passengerCapacity Int?
+  loadingCapacityKg Int?
+  requiresGoods     Boolean   @default(false)
+  active            Boolean   @default(false)
+  cityOptions       TransportCityVehicle[]
+  vehicles          TransportVehicle[]
+}
+
+model TransportServiceArea {
+  cityKey  String   @id
+  city     City     @relation(fields: [cityKey], references: [key], onDelete: Restrict)
+  boundary Json
+  active   Boolean  @default(false)
+  options  TransportCityVehicle[]
+}
+
+model TransportCityVehicle {
+  cityKey       String
+  vehicleTypeId Int
+  serviceArea   TransportServiceArea @relation(fields: [cityKey], references: [cityKey], onDelete: Restrict)
+  vehicleType   TransportVehicleType @relation(fields: [vehicleTypeId], references: [id], onDelete: Restrict)
+  active        Boolean @default(false)
+  fareRule      TransportFareRule?
+
+  @@id([cityKey, vehicleTypeId])
+  @@index([vehicleTypeId])
+}
+
+model TransportFareRule {
+  cityKey            String
+  vehicleTypeId      Int
+  option             TransportCityVehicle @relation(fields: [cityKey, vehicleTypeId], references: [cityKey, vehicleTypeId], onDelete: Restrict)
+  startingMinor      Int
+  perKmMinor         Int
+  minimumMinor       Int
+  helperMinor        Int @default(0)
+  otherCharges       Json @default("[]")
+  currency           String @default("INR")
+  active             Boolean @default(false)
+  updatedAt          DateTime @updatedAt
+
+  @@id([cityKey, vehicleTypeId])
+}
+
+model TransportFeeTaxConfig {
+  id            Int      @id @default(autoincrement())
+  scope         String   @unique
+  cityKey       String?
+  vehicleTypeId Int?
+  config        Json
+  updatedAt     DateTime @updatedAt
+
+  @@index([cityKey, vehicleTypeId])
+}
+
+model TransportVehicle {
+  id                 Int @id @default(autoincrement())
+  vendorId           Int
+  vendor             Vendor @relation(fields: [vendorId], references: [id], onDelete: Restrict)
+  assignments       TransportAssignment[]
+  vehicleTypeId      Int
+  vehicleType        TransportVehicleType @relation(fields: [vehicleTypeId], references: [id], onDelete: Restrict)
+  registrationNumber String @unique
+  image              String?
+  passengerCapacity  Int?
+  loadingCapacityKg  Int?
+  documents          Json?
+  verification       TransportVerification @default(pending)
+  active             Boolean @default(false)
+  createdAt          DateTime @default(now())
+
+  @@index([vendorId, active, verification])
+  @@index([vehicleTypeId])
+}
+
+enum TransportTripStatus {
+  requested
+  assigned
+  confirmed
+  picked_up
+  completed
+  cancelled
+}
+
+model TransportFareQuote {
+  id            String   @id @default(uuid())
+  userId        Int
+  user          UserAccount @relation(fields: [userId], references: [id], onDelete: Restrict)
+  cityKey       String
+  vehicleTypeId Int
+  trip          Json
+  fare          Json
+  expiresAt     DateTime
+  booking       TransportBooking?
+
+  @@index([expiresAt])
+}
+
+model TransportBooking {
+  walletAssessment Json?
+  walletHold TransportWalletHold?
+  walletEntries TransportWalletEntry[]
+  id             String @id @default(uuid())
+  userId         Int
+  user           UserAccount @relation(fields: [userId], references: [id], onDelete: Restrict)
+  quoteId        String @unique
+  quote          TransportFareQuote @relation(fields: [quoteId], references: [id], onDelete: Restrict)
+  cityKey        String
+  vehicleTypeId  Int
+  trip           Json
+  fare           Json
+  customerName   String
+  customerMobile String
+  status         TransportTripStatus @default(requested)
+  cashCollectedAt DateTime?
+  cashCollectedBy String?
+  version        Int @default(0)
+  assignments    TransportAssignment[]
+  history        TransportHistory[]
+  createdAt      DateTime @default(now())
+
+  @@index([userId, createdAt])
+  @@index([cityKey, status, createdAt])
+}
+
+model TransportAssignment {
+  id          String @id @default(uuid())
+  bookingId   String
+  booking     TransportBooking @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  vendorId    Int
+  vendor      Vendor @relation(fields: [vendorId], references: [id], onDelete: Restrict)
+  vehicleId   Int
+  vehicle     TransportVehicle @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
+  vendorName  String
+  mobile      String?
+  whatsapp    String?
+  registrationNumber String
+  createdBy   String
+  createdAt   DateTime @default(now())
+  confirmedAt DateTime?
+  channel     String?
+  releasedAt  DateTime?
+  releaseReason String?
+  reservation TransportReservation?
+
+  @@index([bookingId, createdAt])
+}
+
+model TransportReservation {
+  assignmentId String @id
+  assignment   TransportAssignment @relation(fields: [assignmentId], references: [id], onDelete: Restrict)
+  bookingId    String @unique
+  vendorId     Int @unique
+  vehicleId    Int @unique
+}
+
+model TransportHistory {
+  id          Int @id @default(autoincrement())
+  bookingId   String
+  booking     TransportBooking @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  fromStatus  TransportTripStatus?
+  toStatus    TransportTripStatus
+  actor       String
+  event       String
+  reason      String?
+  createdAt   DateTime @default(now())
+
+  @@index([bookingId, id])
+}
+
+model TransportVerificationCode {
+  userId    Int @id
+  user      UserAccount @relation(fields: [userId], references: [id], onDelete: Cascade)
+  hash      String
+  expiresAt DateTime
+  attempts  Int @default(0)
+}
+
+model TransportWallet {
+  vendorId      Int @id
+  vendor        Vendor @relation(fields: [vendorId], references: [id], onDelete: Restrict)
+  balanceMinor  Int @default(0)
+  reservedMinor Int @default(0)
+  active        Boolean @default(true)
+  version       Int @default(0)
+  entries       TransportWalletEntry[]
+  holds         TransportWalletHold[]
+}
+
+model TransportWalletSettings {
+  scope String @id
+  settings Json
+  updatedBy String
+  updatedAt DateTime @updatedAt
+}
+
+model TransportWalletHold {
+  bookingId  String @id
+  booking    TransportBooking @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  vendorId   Int
+  wallet     TransportWallet @relation(fields: [vendorId], references: [vendorId], onDelete: Restrict)
+  feeMinor   Int
+  taxMinor   Int
+  createdAt  DateTime @default(now())
+
+  @@index([vendorId])
+}
+
+model TransportWalletEntry {
+  id              String @id @default(uuid())
+  requestKey      String @unique
+  submissionId    String? @unique
+  vendorId        Int
+  wallet          TransportWallet @relation(fields: [vendorId], references: [vendorId], onDelete: Restrict)
+  bookingId       String?
+  booking         TransportBooking? @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  cityKey         String?
+  vehicleTypeId   Int?
+  kind            String
+  amountMinor     Int
+  beforeMinor     Int
+  afterMinor      Int
+  reservedMinor   Int
+  feeRevenueMinor Int @default(0)
+  taxMinor        Int @default(0)
+  reversalOfId    String? @unique
+  reversalOf      TransportWalletEntry? @relation("WalletReversal", fields: [reversalOfId], references: [id], onDelete: Restrict)
+  reversedBy      TransportWalletEntry? @relation("WalletReversal")
+  paymentMethod   String?
+  paymentReference String?
+  paymentReceivedAt DateTime?
+  receipt         TransportWalletReceipt?
+  admin           String
+  remarks         String?
+  createdAt       DateTime @default(now())
+
+  @@index([vendorId, createdAt])
+  @@index([kind, createdAt])
+  @@index([bookingId])
+}
+
+model TransportWalletReceipt {
+  entryId String @id
+  entry TransportWalletEntry @relation(fields: [entryId], references: [id], onDelete: Restrict)
+  mimeType String
+  bytes Bytes
 }

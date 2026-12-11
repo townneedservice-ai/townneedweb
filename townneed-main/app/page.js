@@ -299,12 +299,38 @@ function ServiceIcon({ type }) {
   }
 }
 
+function CategoryLineIcon({ type }) {
+  const common = { viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" };
+  switch (type) {
+    case "plumbing":
+      return <svg {...common}><path d="M6 4v5a3 3 0 0 0 3 3h6a3 3 0 0 0 3-3V4" /><path d="M4 4h4M16 4h4M12 12v8M9 20h6" /></svg>;
+    case "electrical":
+      return <svg {...common}><path d="m13 2-7 11h6l-1 9 7-11h-6l1-9Z" /></svg>;
+    case "ac":
+      return <svg {...common}><rect x="3" y="5" width="18" height="10" rx="2" /><path d="M7 19h10M7 9h10M8 12h.01M11 12h.01" /></svg>;
+    case "appliance":
+      return <svg {...common}><rect x="5" y="3" width="14" height="18" rx="2" /><path d="M5 8h14M9 5h.01M9 12h6v6H9z" /></svg>;
+    case "pest":
+      return <svg {...common}><ellipse cx="12" cy="13" rx="4" ry="6" /><path d="M8 10 4 7M8 14l-4 2M16 10l4-3M16 14l4 2M12 7V4M10 4h4" /></svg>;
+    case "event":
+      return <svg {...common}><path d="M4 20V9l8-5 8 5v11" /><path d="M8 20v-6h8v6M3 20h18M7 9h.01M12 7h.01M17 9h.01" /></svg>;
+    case "transport":
+      return <svg {...common}><path d="M5 17h14l-1-7H6l-1 7ZM7 10l1-3h8l1 3M7 17v2M17 17v2M8 14h.01M16 14h.01" /></svg>;
+    default:
+      return <svg {...common}><rect x="4" y="4" width="16" height="16" rx="3" /><path d="m8 12 2.5 2.5L16 9" /></svg>;
+  }
+}
+
 function ArrowRightIcon({ className }) {
   return (
     <svg viewBox="0 0 20 20" fill="none" aria-hidden="true" className={className}>
       <path d="M4 10h12M11 5l5 5-5 5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
+}
+
+function GridIcon({ className }) {
+  return <svg viewBox="0 0 20 20" fill="none" aria-hidden="true" className={className}><rect x="3" y="3" width="5" height="5" rx="1" stroke="currentColor" strokeWidth="1.5" /><rect x="12" y="3" width="5" height="5" rx="1" stroke="currentColor" strokeWidth="1.5" /><rect x="3" y="12" width="5" height="5" rx="1" stroke="currentColor" strokeWidth="1.5" /><rect x="12" y="12" width="5" height="5" rx="1" stroke="currentColor" strokeWidth="1.5" /></svg>;
 }
 
 const FEATURED_HOME_CATEGORY_LABELS = [
@@ -321,20 +347,45 @@ export default async function HomePage() {
   let vendorCount = fallbackVendors.length;
 
   const savedCity = (await cookies()).get(SERVICE_CITY_COOKIE)?.value || "";
-  const [metaResult, vendorsResult, citiesResult, servicesResult] = await Promise.allSettled([
+  const [metaResult, vendorsResult, citiesResult, servicesResult, prioritiesResult] = await Promise.allSettled([
     apiJson("/api/v1/meta"),
     apiJson("/api/v1/vendors"),
-    apiJson("/api/v1/cities"),
+    apiJson("/api/v1/customer/cities"),
     savedCity ? apiJson(`/api/v1/services?city=${encodeURIComponent(savedCity)}`) : null,
+    savedCity ? apiJson(`/api/v1/category-priorities?city=${encodeURIComponent(savedCity)}`) : null,
   ]);
-  const cities = citiesResult.status === "fulfilled" ? citiesResult.value.data : [];
+  const customerCities = citiesResult.status === "fulfilled" && Array.isArray(citiesResult.value?.data) ? citiesResult.value.data : [];
+  const cities = customerCities.map((item) => typeof item === "string" ? item : item.name).filter(Boolean);
   const city = cities.find((name) => name.toLowerCase() === savedCity.toLowerCase()) || "";
   const serviceLabels = new Set(
     servicesResult.status === "fulfilled" ? (servicesResult.value?.data || []).map((service) => service.categoryLabel) : []
   );
+  const serviceHighlights = new Map();
+  const addServiceHighlights = (label, labels = []) => {
+    const key = String(label || "").trim().toLowerCase();
+    if (!key) return;
+    const current = serviceHighlights.get(key) || [];
+    for (const value of labels) {
+      if (value && !current.includes(value) && current.length < 3) current.push(value);
+    }
+    serviceHighlights.set(key, current);
+  };
+  if (servicesResult.status === "fulfilled") {
+    for (const service of servicesResult.value?.data || []) {
+      addServiceHighlights(service.categoryLabel, service.subcategoryLabels || []);
+    }
+  }
+  const catalogCategories = metaResult.status === "fulfilled" ? metaResult.value.categories || [] : [];
+  const catalogSubcategories = metaResult.status === "fulfilled" ? metaResult.value.subcategories || [] : [];
+  for (const subcategory of catalogSubcategories) {
+    const parent = catalogCategories.find((category) => category.id === subcategory.parentId);
+    if (parent && (parent.bookingType === "transport" || parent.label === "Transport Services")) {
+      addServiceHighlights(parent.label, [subcategory.label]);
+    }
+  }
 
   if (metaResult.status === "fulfilled") {
-    categories = metaResult.value.categories || fallbackCategories;
+    categories = (metaResult.value.categories || fallbackCategories).filter((item) => item.bookingType !== "transport" && item.label !== "Transport Services");
   } else {
     categories = fallbackCategories;
   }
@@ -345,9 +396,25 @@ export default async function HomePage() {
     vendorCount = fallbackVendors.length;
   }
 
+  const selectedCityAvailability = customerCities.find((item) => String(item?.name || "").toLowerCase() === savedCity.toLowerCase());
+  const cityPriorities = prioritiesResult.status === "fulfilled" ? prioritiesResult.value?.data || [] : [];
+  const priorityMap = new Map(cityPriorities.map((item) => [Number(item.categoryId), Number(item.priority)]));
+  const transportEnabled = Boolean(city && selectedCityAvailability?.isTransportEnabled);
+  const transportParentIds = new Set(catalogCategories.filter((item) => item.bookingType === "transport").map((item) => item.id));
+  const transportVehicles = catalogSubcategories
+    .filter((item) => transportParentIds.has(item.parentId))
+    .sort((a, b) => a.id - b.id);
+
   const featuredCategories = categories
     .filter((item) => city && serviceLabels.has(item.label))
-    .sort((a, b) => Number(FEATURED_HOME_CATEGORY_LABELS.includes(b.label)) - Number(FEATURED_HOME_CATEGORY_LABELS.includes(a.label)));
+    .sort((a, b) => {
+      const aPriority = priorityMap.get(a.id);
+      const bPriority = priorityMap.get(b.id);
+      if (aPriority != null && bPriority != null) return aPriority - bPriority;
+      if (aPriority != null) return -1;
+      if (bPriority != null) return 1;
+      return Number(FEATURED_HOME_CATEGORY_LABELS.includes(b.label)) - Number(FEATURED_HOME_CATEGORY_LABELS.includes(a.label));
+    });
 
   return (
     <CustomerChrome active="home">
@@ -531,13 +598,13 @@ export default async function HomePage() {
           />
 
           <div className="tn-container relative">
-            <div className="mb-[43px] flex flex-wrap items-end justify-between gap-5">
+            <div className="mb-[28px] flex flex-wrap items-end justify-between gap-5">
               <div>
-                <span className="inline-flex items-center gap-2 rounded-full border border-tn-amber-tint bg-white px-3.5 py-1 font-mono text-[11px] font-semibold uppercase tracking-[0.08em] text-tn-amber shadow-sm animate-fade-in-up">
-                  ⭐ Most Booked Services
+                <span className="inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-gradient-to-r from-amber-50 to-emerald-50 px-3.5 py-1 font-mono text-[11px] font-semibold uppercase tracking-[0.08em] text-tn-amber shadow-sm animate-fade-in-up">
+                  <span aria-hidden="true">🔥</span> Explore Our Top Services
                 </span>
                 <h2 className="mt-3.5 font-display text-[29px] font-bold tracking-tight text-tn-blue-deep animate-fade-in-up delay-100 sm:text-[34px]">
-                  Popular Services Near You
+                  Popular Services <span className="relative text-tn-blue">Near You<span aria-hidden="true" className="absolute -bottom-2 left-0 h-1.5 w-full -rotate-2 rounded-full bg-tn-amber" /></span>
                 </h2>
                 <p className="mt-2 max-w-[52ch] text-[14px] leading-relaxed text-tn-muted animate-fade-in-up delay-200">
                   Verified local professionals ready to help with your everyday needs.
@@ -545,9 +612,9 @@ export default async function HomePage() {
               </div>
               <Link
                 href="/services"
-                className="tn-btn hidden border border-tn-border bg-white px-[18px] py-2 text-[12px] font-semibold text-tn-blue-deep shadow-sm transition-all duration-300 hover:-translate-y-0.5 hover:border-tn-blue hover:shadow-card sm:inline-flex"
+                className="tn-btn hidden border border-tn-blue bg-white px-[18px] py-2 text-[12px] font-semibold text-tn-blue-deep shadow-sm transition-all duration-300 hover:-translate-y-0.5 hover:bg-tn-blue-tint hover:shadow-card sm:inline-flex"
               >
-                View all services
+                <GridIcon className="h-4 w-4" /> View All Services <ArrowRightIcon className="h-4 w-4" />
               </Link>
             </div>
 
@@ -557,39 +624,53 @@ export default async function HomePage() {
                   {city ? `No services are available in ${city} yet.` : "Select your city to see available services."}
                 </p>
               ) : null}
-              {featuredCategories.map((item, idx) => {
-                const tag = idx === 0 ? "🔥 Popular" : idx === 2 ? "⭐ Best Seller" : idx === 3 ? "⚡ Fast Service" : null;
-                const imageSrc = item.image || categoryImages[item.label];
+              {featuredCategories.map((item) => {
+                const normalizedLabel = item.label.toLowerCase();
+                const isTransport = item.bookingType === "transport" || normalizedLabel === "transport services" || normalizedLabel === "transport";
+                const imageSrc = categoryImages[item.label] || item.image;
+                const highlights = serviceHighlights.get(normalizedLabel) || (Array.isArray(item.highlights) ? item.highlights.slice(0, 3) : []);
+                const visual = normalizedLabel.includes("plumb")
+                  ? { theme: "from-blue-100 via-blue-50 to-sky-100", accent: "bg-blue-600", icon: "plumbing" }
+                  : normalizedLabel.includes("electrical")
+                    ? { theme: "from-amber-100 via-yellow-50 to-orange-100", accent: "bg-amber-500", icon: "electrical" }
+                    : normalizedLabel.includes("ac repair")
+                      ? { theme: "from-slate-100 via-blue-50 to-sky-100", accent: "bg-blue-600", icon: "ac" }
+                      : normalizedLabel.includes("appliance")
+                        ? { theme: "from-purple-100 via-fuchsia-50 to-violet-100", accent: "bg-purple-600", icon: "appliance" }
+                        : normalizedLabel.includes("event")
+                          ? { theme: "from-pink-100 via-rose-50 to-pink-50", accent: "bg-pink-600", icon: "event" }
+                          : isTransport
+                            ? { theme: "from-orange-50 via-rose-50 to-amber-50", accent: "bg-orange-500", icon: "transport" }
+                            : { theme: "from-emerald-100 via-green-50 to-lime-100", accent: "bg-emerald-600", icon: item.icon };
 
                 return (
                   <Link
                     key={item.label}
-                    href={`/services?category=${encodeURIComponent(item.label)}`}
-                    style={{ animationDelay: `${(idx + 1) * 100}ms` }}
-                    className="group relative flex items-center gap-[18px] rounded-[22px] border border-tn-border bg-white p-[18px] shadow-[0_1px_2px_rgba(16,19,26,0.05)] transition-all duration-300 hover:-translate-y-2 hover:border-tn-blue/50 hover:shadow-[0_20px_45px_-16px_rgba(5,84,251,0.28)] animate-fade-in-up"
+                    href={item.bookingType === "transport" || item.label === "Transport Services" ? "/transport" : `/services?category=${encodeURIComponent(item.label)}`}
+                    style={{ animationDelay: "100ms" }}
+                    className={`group relative grid min-h-[210px] grid-cols-1 gap-4 overflow-hidden rounded-[20px] border border-white/80 bg-gradient-to-br ${visual.theme} p-5 shadow-[0_10px_28px_-18px_rgba(13,38,96,0.35)] transition-all duration-300 hover:-translate-y-1.5 hover:shadow-[0_20px_40px_-18px_rgba(5,84,251,0.34)] sm:h-[220px] sm:min-h-0 sm:grid-cols-[minmax(0,52fr)_minmax(0,48fr)] sm:gap-4 animate-fade-in-up`}
                   >
-                    {tag ? (
-                      <span className="absolute -top-2 left-[18px] z-10 rounded-full border border-tn-border bg-white px-2 py-1 font-mono text-[9.5px] font-bold text-tn-ink shadow-sm">
-                        {tag}
-                      </span>
-                    ) : null}
+                    <div className="relative z-10 flex min-w-0 flex-col">
+                      <div className="flex items-center gap-2">
+                        <span className={`grid h-[42px] w-[42px] shrink-0 place-items-center rounded-xl ${visual.accent} text-white shadow-sm [&>svg]:h-5 [&>svg]:w-5`}><CategoryLineIcon type={visual.icon} /></span>
+                        <h4 className="text-[20px] font-bold leading-tight text-tn-blue-deep">{item.label}</h4>
+                      </div>
+                      {highlights.length > 0 ? <ul className="mt-2 grid max-w-full gap-0.5 text-[14px] font-medium leading-[22px] text-tn-ink/80">
+                        {highlights.map((highlight) => <li key={highlight} className="flex items-start gap-1.5"><span className="mt-0.5 grid h-3.5 w-3.5 shrink-0 place-items-center rounded-full bg-tn-green text-[9px] font-bold leading-none text-white">✓</span><span>{highlight}</span></li>)}
+                      </ul> : !isTransport ? <p className="mt-2 max-w-full text-[12px] leading-relaxed text-tn-muted">{item.meta}</p> : null}
 
-                    <div className="min-w-0 flex-1">
-                      <h4 className="text-[18px] font-bold leading-snug text-tn-ink">{item.label}</h4>
-                      <p className="mt-1 line-clamp-2 text-[13px] leading-relaxed text-tn-muted">{item.meta}</p>
-
-                      <div className="mt-3.5 flex items-center gap-1 text-[13px] font-bold text-tn-blue">
+                      <div className={`relative z-10 mt-auto inline-flex min-h-9 w-fit items-center gap-1 rounded-full ${visual.accent} px-4 py-1.5 text-[13px] font-semibold text-white shadow-sm transition-opacity group-hover:opacity-90`}>
                         Book Now
                         <ArrowRightIcon className="h-[14px] w-[14px] transition-transform duration-300 group-hover:translate-x-1.5" />
                       </div>
                     </div>
 
-                    <div className="w-[108px] shrink-0 overflow-hidden rounded-[16px] bg-gradient-to-br from-tn-blue-tint to-tn-blue-tint-2 shadow-sm transition-transform duration-300 group-hover:scale-105">
+                    <div className={`relative -mr-5 -mb-5 min-h-[150px] min-w-0 self-end overflow-hidden rounded-tl-[70px] rounded-br-[18px] bg-white/25 transition-transform duration-300 group-hover:scale-105 before:absolute before:-right-12 before:top-[-18%] before:h-[145%] before:w-[125%] before:rounded-l-[48%] before:bg-white/35 sm:h-full sm:min-h-0 ${isTransport ? "" : ""}`}>
                       {imageSrc ? (
-                        <img src={imageSrc} alt={item.label} className="block h-auto w-full" loading="lazy" />
+                        <img src={imageSrc} alt={item.label} className="relative z-10 block h-[150px] w-full object-contain object-bottom sm:h-full" loading="eager" />
                       ) : (
-                        <div className="grid aspect-square place-items-center text-tn-blue [&>svg]:h-8 [&>svg]:w-8">
-                          <ServiceIcon type={item.icon} />
+                        <div className="grid h-[150px] place-items-center text-tn-blue [&>svg]:h-10 [&>svg]:w-10 sm:h-full">
+                          <CategoryLineIcon type={visual.icon} />
                         </div>
                       )}
                     </div>
@@ -597,6 +678,22 @@ export default async function HomePage() {
                 );
               })}
             </div>
+
+            {transportEnabled && transportVehicles.length > 0 ? (
+              <section className="relative mt-7 aspect-[3/1] min-h-[220px] overflow-hidden rounded-[24px] border border-blue-100 bg-blue-50 shadow-[0_12px_30px_-20px_rgba(5,84,251,0.45)] sm:mt-8 sm:min-h-[250px]">
+                <img src="/transport/city-road-skyline-transparent.png" alt="" aria-hidden="true" className="absolute inset-0 h-full w-full object-cover object-bottom" />
+                <img src="/transport/book-your-ride-banner-transparent.png" alt="Book Your Ride Transport Services" className="absolute inset-0 z-10 h-full w-full object-contain" loading="eager" />
+                <span className="pointer-events-none absolute right-[7%] top-[22%] z-20 hidden h-7 w-6 -translate-y-1/2 place-items-center text-rose-500 drop-shadow-md lg:grid" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className="h-full w-full">
+                    <path d="M12 22s7-6.1 7-12A7 7 0 1 0 5 10c0 5.9 7 12 7 12Z" />
+                    <circle cx="12" cy="10" r="2.7" fill="white" />
+                  </svg>
+                </span>
+                <Link href="/transport" aria-label="Book Transport Now" className="absolute inset-0 z-30" />
+                <div className="pointer-events-none absolute -bottom-16 -left-8 h-28 w-[56%] rotate-[4deg] rounded-[50%] bg-white/70" />
+                <div className="pointer-events-none absolute -right-10 bottom-[-62px] h-32 w-[60%] rotate-[-5deg] rounded-[50%] bg-white/70" />
+              </section>
+            ) : null}
 
             <Link
               href="/services"

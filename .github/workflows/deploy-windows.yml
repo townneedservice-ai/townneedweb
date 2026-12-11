@@ -28,6 +28,7 @@ jobs:
           NEXT_PUBLIC_API_BASE: ${{ secrets.NEXT_PUBLIC_API_BASE }}
           NEXT_PUBLIC_SUPPORT_API_BASE: ${{ secrets.NEXT_PUBLIC_SUPPORT_API_BASE }}
           NEXT_PUBLIC_SITE_URL: ${{ secrets.NEXT_PUBLIC_SITE_URL }}
+          NEXT_PUBLIC_GOOGLE_MAPS_API_KEY: ${{ secrets.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY }}
           POSTGRES_DB: ${{ secrets.POSTGRES_DB }}
           POSTGRES_USER: ${{ secrets.POSTGRES_USER }}
           POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
@@ -43,6 +44,7 @@ jobs:
           ADMIN_NAME: ${{ secrets.ADMIN_NAME }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          GOOGLE_MAPS_BACKEND_API_KEY: ${{ secrets.GOOGLE_MAPS_BACKEND_API_KEY }}
         run: |
           @(
             "FRONTEND_DOMAIN=$env:FRONTEND_DOMAIN"
@@ -50,6 +52,7 @@ jobs:
             "NEXT_PUBLIC_API_BASE=$env:NEXT_PUBLIC_API_BASE"
             "NEXT_PUBLIC_SUPPORT_API_BASE=$env:NEXT_PUBLIC_SUPPORT_API_BASE"
             "NEXT_PUBLIC_SITE_URL=$env:NEXT_PUBLIC_SITE_URL"
+            "NEXT_PUBLIC_GOOGLE_MAPS_API_KEY=$env:NEXT_PUBLIC_GOOGLE_MAPS_API_KEY"
             "POSTGRES_DB=$env:POSTGRES_DB"
             "POSTGRES_USER=$env:POSTGRES_USER"
             "POSTGRES_PASSWORD=$env:POSTGRES_PASSWORD"
@@ -65,6 +68,7 @@ jobs:
             "ADMIN_NAME=$env:ADMIN_NAME"
             "TELEGRAM_BOT_TOKEN=$env:TELEGRAM_BOT_TOKEN"
             "TELEGRAM_CHAT_ID=$env:TELEGRAM_CHAT_ID"
+            "GOOGLE_MAPS_BACKEND_API_KEY=$env:GOOGLE_MAPS_BACKEND_API_KEY"
           ) | Set-Content -Path deploy/.env -Encoding utf8
 
       - name: Deploy containers

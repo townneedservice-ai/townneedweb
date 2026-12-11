@@ -494,6 +494,19 @@ async function buildCatalogSnapshot(prisma, req) {
   };
 }
 
+function serviceBookingConfig(service, catalog) {
+  const category = catalog.find(({ id }) => id === service.categoryId) ||
+    catalog.find((item) => item.parentId == null && item.label === service.categoryLabel);
+  const parent = catalog.find(({ id }) => id === category?.parentId);
+  const selected = category?.parentId ? category : catalog.find((item) =>
+    item.parentId === category?.id && service.subcategoryLabels?.includes(item.label));
+  const bookingType = [category, parent, selected].some((item) => item?.bookingType === "transport") ? "transport" : "service";
+  return {
+    bookingType,
+    transportSubcategoryId: bookingType === "transport" ? selected?.id ?? null : null,
+  };
+}
+
 function parseCategoryInput(body = {}, { partial = false } = {}) {
   const input = body || {};
   const data = {};
@@ -1128,6 +1141,60 @@ app.get("/api/v1/meta", async (req, res, next) => {
   }
 });
 
+app.get("/api/v1/category-priorities", async (req, res, next) => {
+  try {
+    const cityKey = String(req.query.city || "").trim().toLowerCase();
+    if (!cityKey) return res.json({ data: [] });
+    const rows = await req.app.locals.prisma.categoryCityPriority.findMany({
+      where: { cityKey },
+      select: { categoryId: true, priority: true },
+      orderBy: { priority: "asc" },
+    });
+    return res.json({ data: rows });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.get("/api/v1/admin/category-priorities", async (req, res, next) => {
+  try {
+    if (!await requireAdminSession(req, res)) return;
+    const prisma = req.app.locals.prisma;
+    const [cities, categories, priorities] = await Promise.all([
+      prisma.city.findMany({ orderBy: { name: "asc" }, select: { key: true, name: true } }),
+      prisma.category.findMany({ where: { parentId: null, bookingType: "service", NOT: { label: { in: ["Transport", "Transport Services"] } } }, orderBy: { id: "asc" }, select: { id: true, label: true, image: true } }),
+      req.query.cityKey ? prisma.categoryCityPriority.findMany({ where: { cityKey: String(req.query.cityKey).trim().toLowerCase() }, orderBy: { priority: "asc" }, select: { categoryId: true, priority: true } }) : Promise.resolve([]),
+    ]);
+    return res.json({ data: { cities, categories, priorities } });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.put("/api/v1/admin/category-priorities/:cityKey", async (req, res, next) => {
+  try {
+    if (!await requireAdminSession(req, res)) return;
+    const cityKey = String(req.params.cityKey || "").trim().toLowerCase();
+    const items = Array.isArray(req.body?.items) ? req.body.items : [];
+    const prisma = req.app.locals.prisma;
+    const city = await prisma.city.findUnique({ where: { key: cityKey }, select: { key: true } });
+    if (!city) return res.status(404).json({ error: "City not found" });
+    const categoryIds = items.map((item) => Number(item.categoryId));
+    if (categoryIds.some((item) => !Number.isInteger(item) || item < 1) || new Set(categoryIds).size !== categoryIds.length) {
+      return res.status(400).json({ error: "Send each category only once with a valid category ID." });
+    }
+    const validCategories = await prisma.category.findMany({ where: { id: { in: categoryIds }, parentId: null, bookingType: "service" }, select: { id: true } });
+    if (validCategories.length !== categoryIds.length) return res.status(400).json({ error: "Only active service categories can be ordered." });
+    await prisma.$transaction([
+      prisma.categoryCityPriority.deleteMany({ where: { cityKey } }),
+      prisma.categoryCityPriority.createMany({ data: categoryIds.map((categoryId, index) => ({ cityKey, categoryId, priority: index + 1 })) }),
+    ]);
+    return res.json({ data: { cityKey, count: categoryIds.length } });
+  } catch (error) {
+    next(error);
+  }
+});
+
 app.get("/api/v1/admin/categories", async (req, res, next) => {
   try {
     const session = await requireAdminSession(req, res);
@@ -1486,6 +1553,9 @@ app.post("/api/v1/bookings", async (req, res, next) => {
     });
     if (!selectedService) {
       return res.status(409).json({ error: "This service is unavailable in the selected city" });
+    }
+    if (serviceBookingConfig(selectedService, await loadCategoryRows(prisma)).bookingType === "transport") {
+      return res.status(409).json({ error: "Use Transport Booking to book this service." });
     }
     const bookingCity = vendors.find(({ id }) => id === selectedService.vendorId).city;
 
@@ -1880,6 +1950,16 @@ app.delete("/api/v1/admin/vendors/:id", async (req, res, next) => {
       });
     }
 
+    const transportVehicles = await prisma.transportVehicle.count({
+      where: { vendorId: vendor.id },
+    });
+
+    if (transportVehicles > 0) {
+      return res.status(409).json({
+        error: "Transport drivers must be deleted from Transport Drivers management",
+      });
+    }
+
     await prisma.vendor.delete({
       where: { id: vendor.id },
     });
@@ -2052,6 +2132,32 @@ async function getConfiguredCity(prisma, name) {
   return city.name;
 }
 
+async function resolveCustomerCityAvailability(prisma) {
+  const [cities, activeServices, transportAreas] = await Promise.all([
+    prisma.city.findMany({ select: { key: true, name: true }, orderBy: { key: "asc" } }),
+    prisma.service.findMany({ where: { status: "active" }, select: { categoryId: true, categoryLabel: true, subcategoryLabels: true, vendorId: true } }),
+    prisma.transportServiceArea.findMany({ where: { active: true }, select: { cityKey: true } }),
+  ]);
+  const catalog = await loadCategoryRows(prisma);
+  const normalServices = activeServices.filter((service) => serviceBookingConfig(service, catalog).bookingType !== "transport");
+  const vendorIds = [...new Set(normalServices.map((service) => service.vendorId).filter(Number.isInteger))];
+  const vendors = vendorIds.length
+    ? await prisma.vendor.findMany({ where: { id: { in: vendorIds } }, select: { id: true, city: true } })
+    : [];
+  const vendorCityById = new Map(vendors.map((vendor) => [vendor.id, readCity(vendor.city).toLowerCase()]));
+  const serviceCountByCity = new Map();
+  for (const service of normalServices) {
+    const cityKey = vendorCityById.get(service.vendorId);
+    if (cityKey) serviceCountByCity.set(cityKey, (serviceCountByCity.get(cityKey) || 0) + 1);
+  }
+  const transportCityKeys = new Set(transportAreas.map((area) => area.cityKey));
+  return cities.map((city) => {
+    const normalServiceCount = serviceCountByCity.get(city.name.toLowerCase()) || 0;
+    const isTransportEnabled = transportCityKeys.has(city.key);
+    return { key: city.key, name: city.name, hasAvailableServices: normalServiceCount > 0, normalServiceCount, isTransportEnabled, customerVisible: normalServiceCount > 0 || isTransportEnabled };
+  });
+}
+
 app.get("/api/v1/cities", async (req, res, next) => {
   try {
     const cities = await req.app.locals.prisma.city.findMany({
@@ -2059,6 +2165,27 @@ app.get("/api/v1/cities", async (req, res, next) => {
       orderBy: { key: "asc" },
     });
     res.json({ data: cities.map(({ name }) => name) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// Customer city discovery is deliberately separate from the admin city catalog.
+// A configured city is not automatically a customer-facing service city: normal
+// services and transport availability are evaluated independently here.
+app.get("/api/v1/customer/cities", async (req, res, next) => {
+  try {
+    const data = (await resolveCustomerCityAvailability(req.app.locals.prisma)).filter((city) => city.customerVisible);
+    res.set("Cache-Control", "no-store").json({ data });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.get("/api/v1/admin/cities/availability", async (req, res, next) => {
+  try {
+    if (!await requireAdminSession(req, res)) return;
+    res.json({ data: await resolveCustomerCityAvailability(req.app.locals.prisma) });
   } catch (error) {
     next(error);
   }
@@ -2079,6 +2206,27 @@ app.post("/api/v1/admin/cities", async (req, res, next) => {
     });
     if (!result.count) return res.status(409).json({ error: "This city already exists" });
     return res.status(201).json({ data: name });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.delete("/api/v1/admin/cities/:key", async (req, res, next) => {
+  try {
+    if (!await requireAdminSession(req, res)) return;
+    const key = String(req.params.key || "").trim().toLowerCase();
+    if (!key || !/^[a-z0-9-]{1,80}$/.test(key)) return res.status(400).json({ error: "Invalid city" });
+    const prisma = req.app.locals.prisma;
+    const city = await prisma.city.findUnique({ where: { key }, select: { key: true, name: true } });
+    if (!city) return res.status(404).json({ error: "City not found" });
+    const [area, vendorCount] = await Promise.all([
+      prisma.transportServiceArea.findUnique({ where: { cityKey: key }, select: { cityKey: true } }),
+      prisma.vendor.count({ where: { city: { equals: city.name, mode: "insensitive" } } }),
+    ]);
+    if (area) return res.status(409).json({ error: "Disable or remove this city's transport service area before removing the city." });
+    if (vendorCount > 0) return res.status(409).json({ error: "Move or remove the city's vendors before removing the city." });
+    await prisma.city.delete({ where: { key } });
+    return res.json({ data: city.name });
   } catch (error) {
     next(error);
   }
@@ -2117,7 +2265,9 @@ app.get("/api/v1/services", async (req, res, next) => {
         )
       : bySubcategory;
 
+    const catalog = filtered.length ? await loadCategoryRows(prisma) : [];
     const data = filtered.map((service) => ({
+      ...serviceBookingConfig(service, catalog),
       id: service.id,
       categoryId: service.categoryId,
       categoryLabel: service.categoryLabel,
@@ -2127,7 +2277,7 @@ app.get("/api/v1/services", async (req, res, next) => {
       image: formatImageUrl(service.image, req),
       price: service.price,
       mrp: service.mrp,
-    }));
+    })).filter((service) => service.bookingType !== "transport");
 
     res.json({ data, total: data.length });
   } catch (error) {
@@ -2209,6 +2359,9 @@ app.post("/api/v1/admin/services", async (req, res, next) => {
     if (!data.vendorName) {
       data.vendorName = vendor.name;
     }
+    if (serviceBookingConfig(data, await loadCategoryRows(prisma)).bookingType === "transport") {
+      return res.status(400).json({ error: "Transport services must be managed from Transport Management." });
+    }
 
     const duplicate = await findDuplicateService(prisma, data);
     if (duplicate) {
@@ -2256,6 +2409,11 @@ app.patch("/api/v1/admin/services/:id", async (req, res, next) => {
     const nextVendorId = Object.prototype.hasOwnProperty.call(updateData, "vendorId") ? updateData.vendorId : service.vendorId;
     const nextCategoryId = Object.prototype.hasOwnProperty.call(updateData, "categoryId") ? updateData.categoryId : service.categoryId;
     const nextName = Object.prototype.hasOwnProperty.call(updateData, "name") ? updateData.name : service.name;
+    const nextCategoryLabel = Object.prototype.hasOwnProperty.call(updateData, "categoryLabel") ? updateData.categoryLabel : service.categoryLabel;
+    const nextSubcategoryLabels = Object.prototype.hasOwnProperty.call(updateData, "subcategoryLabels") ? updateData.subcategoryLabels : service.subcategoryLabels;
+    if (serviceBookingConfig({ categoryId: nextCategoryId, categoryLabel: nextCategoryLabel, subcategoryLabels: nextSubcategoryLabels }, await loadCategoryRows(prisma)).bookingType === "transport") {
+      return res.status(400).json({ error: "Transport services must be managed from Transport Management." });
+    }
 
     const duplicate = await findDuplicateService(prisma, {
       vendorId: nextVendorId,
@@ -2901,6 +3059,13 @@ app.get("/api/v1/admin/reports/bookings", async (req, res, next) => {
     next(error);
   }
 });
+
+app.use("/api/v1/admin/transport", require("./transport/config-router").createTransportConfigRouter(requireAdminSession));
+const transportLocations = require("./transport/location-router").createLocationRouter();
+const transportBookings = require("./transport/booking-router");
+app.use("/api/v1/transport", transportLocations, transportBookings.customerRouter(transportLocations.getRoadRoute));
+app.use("/api/v1/admin/transport", transportBookings.adminRouter(requireAdminSession));
+app.use("/api/v1/admin/transport/wallet", require("./transport/wallet-router").walletRouter(requireAdminSession));
 
 app.use((req, res) => {
   res.status(404).json({
