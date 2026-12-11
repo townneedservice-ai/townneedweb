@@ -76,9 +76,19 @@ function HeaderCitySelect() {
   useEffect(() => {
     setCity(readServiceCity(document.cookie));
     const controller = new AbortController();
-    apiJson("/api/v1/cities", { signal: controller.signal })
+    apiJson("/api/v1/customer/cities", { signal: controller.signal })
       .then(({ data }) => {
-        if (!controller.signal.aborted) setCities(Array.isArray(data) ? data : []);
+        if (!controller.signal.aborted) {
+          const available = Array.isArray(data) ? data : [];
+          const names = available.map((item) => typeof item === "string" ? item : item.name).filter(Boolean);
+          setCities(names);
+          const saved = readServiceCity(document.cookie);
+          if (saved && !names.some((name) => name.toLowerCase() === saved.toLowerCase())) {
+            saveServiceCity("");
+            setCity("");
+            window.dispatchEvent(new CustomEvent(SERVICE_CITY_CHANGED, { detail: "" }));
+          }
+        }
       })
       .catch(() => {
         if (!controller.signal.aborted) setCities([]);

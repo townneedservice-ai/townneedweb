@@ -30,6 +30,7 @@ model WhatsappQuickButton {
 }
 
 model Category {
+  cityPriorities CategoryCityPriority[]
   bookingType CatalogBookingType @default(service)
   transportVehicleType TransportVehicleType?
   id        Int      @id @default(autoincrement())
@@ -47,9 +48,23 @@ model Category {
 
 model City {
   transportServiceArea TransportServiceArea?
+  categoryPriorities CategoryCityPriority[]
 
   key  String @id
   name String
+}
+
+model CategoryCityPriority {
+  cityKey    String
+  categoryId Int
+  priority   Int      @default(0)
+  updatedAt  DateTime @updatedAt
+  city       City     @relation(fields: [cityKey], references: [key], onDelete: Cascade)
+  category   Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  @@id([cityKey, categoryId])
+  @@index([categoryId])
+  @@index([cityKey, priority])
 }
 
 model Vendor {

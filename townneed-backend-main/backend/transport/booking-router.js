@@ -389,12 +389,14 @@ function adminRouter(requireAdminSession) {
       }));
     }
     const page = positive(Number(req.query.page ?? 1), "page");
+    const pageSize = positive(Number(req.query.pageSize ?? 25), "page size");
+    if (pageSize > 100) reject("Page size cannot exceed 100.");
     const [bookings, total] = await Promise.all([
       db.transportBooking.findMany({ where, orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-        skip: (page - 1) * 25, take: 25, include: { assignments: { orderBy: { createdAt: "desc" }, take: 1 } } }),
+        skip: (page - 1) * pageSize, take: pageSize, include: { assignments: { orderBy: { createdAt: "desc" }, take: 1 } } }),
       db.transportBooking.count({ where }),
     ]);
-    return { bookings: bookings.map((booking) => ({ ...booking, trip: { ...booking.trip, vehicleName: displayVehicleName(booking.trip?.vehicleName) } })), total, page };
+    return { bookings: bookings.map((booking) => ({ ...booking, trip: { ...booking.trip, vehicleName: displayVehicleName(booking.trip?.vehicleName) } })), total, page, pageSize };
   }));
 
   router.get("/bookings/:id", handle(async (db, req) => {

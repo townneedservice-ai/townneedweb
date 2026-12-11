@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { usePathname } from "next/navigation";
 import { getSupportApiBase } from "@/lib/supportClient";
 
 const FOCUSABLE_SELECTOR = 'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])';
@@ -43,6 +44,7 @@ function buildQuickMessage(button, template) {
 }
 
 export function WhatsAppWidget() {
+  const pathname = usePathname();
   const [settings, setSettings] = useState(null);
   const [open, setOpen] = useState(false);
   const [message, setMessage] = useState("");
@@ -164,6 +166,10 @@ export function WhatsAppWidget() {
     }
     return style;
   }, [settings, hasMobileNav]);
+
+  // This is a customer-facing chat affordance. Keeping it out of the admin
+  // shell prevents it from covering admin toast notifications and controls.
+  if (pathname?.startsWith("/admin")) return null;
 
   const isLeft = settings?.position === "bottom-left";
 

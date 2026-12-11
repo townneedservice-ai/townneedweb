@@ -8,12 +8,13 @@ export function AdminServiceCities() {
   const [name, setName] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [removing, setRemoving] = useState("");
   const [error, setError] = useState("");
 
   useEffect(() => {
     let active = true;
-    apiJson("/api/v1/cities").then(({ data }) => {
-      if (active) setCities(data);
+    apiJson("/api/v1/admin/cities/availability").then(({ data }) => {
+      if (active) setCities(Array.isArray(data) ? data : []);
     }).catch(() => {
       if (active) setError("Could not load service cities.");
     }).finally(() => {
@@ -34,12 +35,27 @@ export function AdminServiceCities() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name }),
       });
-      setCities((current) => [...current, data].sort((a, b) => a.localeCompare(b)));
+      setCities((current) => [...current, { key: data.toLowerCase(), name: data, normalServiceCount: 0, isTransportEnabled: false, customerVisible: false }].sort((a, b) => a.name.localeCompare(b.name)));
       setName("");
     } catch (requestError) {
       setError(requestError.message || "Could not add the city.");
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function removeCity(city) {
+    if (removing) return;
+    if (!window.confirm(`Remove ${city.name} from service cities?`)) return;
+    setRemoving(city.name);
+    setError("");
+    try {
+      await apiJson(`/api/v1/admin/cities/${encodeURIComponent(city.key)}`, { method: "DELETE" });
+      setCities((current) => current.filter((item) => item.key !== city.key));
+    } catch (requestError) {
+      setError(requestError.message || "Could not remove the city.");
+    } finally {
+      setRemoving("");
     }
   }
 
@@ -65,7 +81,7 @@ export function AdminServiceCities() {
       {loading ? <p className="mt-4 text-sm text-tn-muted">Loading cities...</p> : (
         cities.length ? (
           <ul className="mt-4 flex flex-wrap gap-2" aria-label="Configured service cities">
-            {cities.map((city) => <li key={city} className="rounded-full border border-tn-border px-3 py-1 text-sm">{city}</li>)}
+            {cities.map((city) => <li key={city.key} className="flex flex-wrap items-center gap-2 rounded-xl border border-tn-border px-3 py-2 text-sm"><span className="font-semibold">{city.name}</span><span className="text-xs text-tn-muted">{city.normalServiceCount} service{city.normalServiceCount === 1 ? "" : "s"} · transport {city.isTransportEnabled ? "enabled" : "disabled"} · customer {city.customerVisible ? "visible" : "hidden"}</span><button type="button" onClick={() => removeCity(city)} disabled={Boolean(removing)} aria-label={`Remove ${city.name}`} className="font-bold text-red-600 hover:text-red-800 disabled:opacity-50">×</button></li>)}
           </ul>
         ) : <p className="mt-4 text-sm text-tn-muted">No service cities added yet.</p>
       )}

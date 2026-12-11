@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AdminShell } from "@/components/AdminShell";
@@ -38,7 +37,7 @@ function Check({ name, children, checked }) {
   return <label className="flex items-center gap-2 text-sm"><input name={name} type="checkbox" defaultChecked={checked} />{children}</label>;
 }
 
-function ConfigForm({ title, onSave, children, submitLabel = "Save" }) {
+function ConfigForm({ title, onSave, children, submitLabel = "Save", id }) {
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState(false);
@@ -61,7 +60,7 @@ function ConfigForm({ title, onSave, children, submitLabel = "Save" }) {
   }
 
   return (
-    <form onSubmit={submit} className={card}>
+    <form id={id} onSubmit={submit} className={card}>
       <h2 className="mb-4 text-lg font-bold text-tn-blue-deep">{title}</h2>
       <fieldset disabled={saving} className="grid gap-3">
         {children}
@@ -74,30 +73,6 @@ function ConfigForm({ title, onSave, children, submitLabel = "Save" }) {
 
 function numberOrNull(form, name) {
   return form.get(name) === "" ? null : Number(form.get(name));
-}
-
-function readJson(form, name, fallback) {
-  const text = form.get(name);
-  if (!text) return fallback;
-  try {
-    return JSON.parse(text);
-  } catch {
-    throw new Error("Enter valid JSON.");
-  }
-}
-
-const statusOptions = [["pending", "Pending"], ["verified", "Verified"], ["rejected", "Rejected"]];
-
-function VerificationForm({ title, record, path, save, children }) {
-  return (
-    <ConfigForm title={title} onSave={(form) => save(path, {
-      verification: form.get("verification"), active: form.has("active"),
-    }, "PATCH")}>
-      {children}
-      <Field label="Verification" name="verification" options={statusOptions} value={record.verification} required />
-      <Check name="active" checked={record.active}>Active</Check>
-    </ConfigForm>
-  );
 }
 
 function ServiceAreaForm({ cityKey, area, save }) {
@@ -143,7 +118,7 @@ function ServiceAreaForm({ cityKey, area, save }) {
   }
 
   return (
-    <ConfigForm title="Service area — Save Service Area" submitLabel="Save Service Area" onSave={(form) => save(`/service-areas/${encodeURIComponent(cityKey)}`, {
+    <ConfigForm id="service-area" title="Service area — Save Service Area" submitLabel="Save Service Area" onSave={(form) => save(`/service-areas/${encodeURIComponent(cityKey)}`, {
       boundary: validateBoundary(JSON.parse(boundaryText)), active: form.has("active"),
     })}>
       <TransportAreaMap cityKey={cityKey} boundary={draftBoundary} onApply={(value) => {
@@ -157,7 +132,8 @@ function ServiceAreaForm({ cityKey, area, save }) {
           <textarea name="boundary" required value={boundaryText} onChange={(event) => setBoundaryText(event.target.value)} rows={6} className={control} />
         </label>
       </details>
-      <Check name="active" checked={area?.active}>Enable service area</Check>
+      <Check name="active" checked={area?.active}>Enable transport in this city</Check>
+      <p className="text-xs text-tn-muted">This city-level switch independently controls customer transport visibility, quotes, and new bookings.</p>
     </ConfigForm>
   );
 }
@@ -283,23 +259,16 @@ export function AddTransportDriver({ config, save, onCreated }) {
 
 export function AdminTransportClient() {
   const [config, setConfig] = useState(null);
-  const [vendors, setVendors] = useState([]);
-  const [transportVendors, setTransportVendors] = useState([]);
-  const [vendorId, setVendorId] = useState("");
   const [cityKey, setCityKey] = useState("");
   const [subcategoryId, setSubcategoryId] = useState("");
   const [categoryId, setCategoryId] = useState("");
   const [error, setError] = useState("");
 
   const refresh = useCallback(async (signal) => {
-    const [configuration, vendorList, transportVendorList] = await Promise.all([
+    const [configuration] = await Promise.all([
       apiJson(`${base}/configuration`, { signal }),
-      apiJson("/api/v1/admin/vendors", { signal }),
-      apiJson(`${base}/vendors`, { signal }),
     ]);
     setConfig(configuration.data);
-    setVendors(vendorList.data);
-    setTransportVendors(transportVendorList.data);
   }, []);
 
   useEffect(() => {
@@ -323,11 +292,9 @@ export function AdminTransportClient() {
   const vehicleTypes = config?.vehicleTypes ?? [];
   const cityOptions = config?.cities.map((city) => [city.key, city.name]) ?? [];
   const labelFor = (id) => transportVehicleLabel(categories.find((category) => category.id === id)?.label || "Vehicle");
-  const vehicleOptions = vehicleTypes.map((type) => [type.id, labelFor(type.subcategoryId)]);
   const area = config?.serviceAreas.find((item) => item.cityKey === cityKey);
   const type = vehicleTypes.find((item) => String(item.subcategoryId) === subcategoryId);
   const option = area?.options.find((item) => item.vehicleTypeId === type?.id);
-  const vendor = transportVendors.find((item) => String(item.id) === vendorId);
   const cityPath = `/service-areas/${encodeURIComponent(cityKey)}`;
   const vehiclePath = `${cityPath}/vehicles/${type?.id}`;
   const transportSubcategories = categories.filter((category) => category.parentId &&
@@ -336,12 +303,11 @@ export function AdminTransportClient() {
 
   return (
     <AdminShell title="Transport Management" active="/admin/transport">
-      <Link href="/admin/transport/bookings" className="tn-btn tn-btn-primary mb-4">Transport bookings</Link>
       {error && <p role="alert" className="mb-4 text-sm text-red-700">{error}</p>}
       {!config && !error && <p role="status">Loading transport configuration…</p>}
       {config && (
         <div className="grid gap-5 lg:grid-cols-2">
-          <ConfigForm key={categoryId} title="Catalog booking type" onSave={(form) => save(
+          <ConfigForm id="transport-settings" key={categoryId} title="Catalog booking type" onSave={(form) => save(
             `/categories/${form.get("category")}/booking-type`, { bookingType: form.get("bookingType") },
           )}>
             <label className="grid gap-1.5 text-sm font-medium">Category
@@ -354,7 +320,7 @@ export function AdminTransportClient() {
               value={categories.find((category) => String(category.id) === categoryId)?.bookingType ?? "service"}
               options={[["service", "Service"], ["transport", "Transport"]]} />
           </ConfigForm>
-          <div className={card}>
+          <div id="city-availability" className={card}>
             <h2 className="mb-4 text-lg font-bold text-tn-blue-deep">City and vehicle</h2>
             <div className="grid gap-3">
               <label className="grid gap-1.5 text-sm font-medium">City
@@ -372,9 +338,9 @@ export function AdminTransportClient() {
             </div>
           </div>
           {cityKey && <ServiceAreaForm key={cityKey} cityKey={cityKey} area={area} save={save} />}
-          <FareSettings config={config} labelFor={labelFor} save={save} />
-          <FeeTaxSettings config={config} save={save} />
-          {subcategoryId && <ConfigForm key={subcategoryId} title="Vehicle type" onSave={(form) => save(
+          <div id="fare-management"><FareSettings config={config} labelFor={labelFor} save={save} /></div>
+          <div id="platform-fee-tax"><FeeTaxSettings config={config} save={save} /></div>
+          {subcategoryId && <ConfigForm id="vehicle-types" key={subcategoryId} title="Vehicle type" onSave={(form) => save(
             `/vehicle-types/${subcategoryId}`, {
               description: form.get("description"), image: form.get("image"),
               displayOrder: Number(form.get("displayOrder") || 0),
@@ -395,44 +361,6 @@ export function AdminTransportClient() {
           })}>
             <Check name="active" checked={option?.active}>Enable this vehicle in the selected city</Check>
           </ConfigForm>}
-          <div className={card}>
-            <h2 className="mb-4 text-lg font-bold text-tn-blue-deep">Existing transport vendor</h2>
-            <label className="grid gap-1.5 text-sm font-medium">Vendor
-              <select className={control} value={vendorId} onChange={(event) => setVendorId(event.target.value)}>
-                <option value="">Select existing vendor</option>
-                {vendors.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.city || "Select city in Vendors"}</option>)}
-              </select>
-            </label>
-            <Link href="/admin/vendors" className="mt-3 inline-block text-sm font-semibold text-tn-blue">Manage vendor contact and availability</Link>
-          </div>
-          {vendorId && <>
-            <ConfigForm key={`verify-${vendorId}`} title="Transport vendor verification" onSave={(form) => save(
-              `/vendors/${vendorId}/verification`, { verification: form.get("verification"), licence: readJson(form, "licence") },
-            )}>
-              <Field label="Verification" name="verification" options={statusOptions} value={vendor?.transportVerification ?? "pending"} required />
-              <Field label="Licence metadata (JSON)" name="licence" type="textarea" value={vendor?.transportLicence ? JSON.stringify(vendor.transportLicence, null, 2) : ""} />
-            </ConfigForm>
-            <ConfigForm key={`new-vehicle-${vendorId}`} title="Register vendor vehicle" onSave={(form) => save(
-              `/vendors/${vendorId}/vehicles`, {
-                vehicleTypeId: Number(form.get("vehicle")), registrationNumber: form.get("registration"),
-                image: form.get("image"), passengerCapacity: numberOrNull(form, "passengers"),
-                loadingCapacityKg: numberOrNull(form, "loading"), documents: readJson(form, "documents"),
-              }, "POST",
-            )}>
-              <Field name="vehicle" label="Vehicle type" options={vehicleOptions} required />
-              <Field name="registration" label="Registration number" required />
-              <Field name="image" label="Image URL" />
-              <Field name="passengers" label="Passenger capacity" type="number" />
-              <Field name="loading" label="Loading capacity (kg)" type="number" />
-              <Field name="documents" label="Registration, insurance and permit metadata (JSON)" type="textarea" />
-            </ConfigForm>
-            {vendor?.transportVehicles.map((vehicle) => (
-              <VerificationForm key={vehicle.id} title={`Verify ${vehicle.registrationNumber}`} record={vehicle}
-                path={`/vehicles/${vehicle.id}/verification`} save={save}>
-                <pre className="whitespace-pre-wrap break-all text-sm">{vehicle.documents ? JSON.stringify(vehicle.documents, null, 2) : "No vehicle document metadata on file."}</pre>
-              </VerificationForm>
-            ))}
-          </>}
         </div>
       )}
     </AdminShell>

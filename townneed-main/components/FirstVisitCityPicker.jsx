@@ -26,19 +26,26 @@ export function FirstVisitCityPicker() {
   }, [cities, city, isOpen, query]);
 
   useEffect(() => {
-    if (readServiceCity(document.cookie)) return;
-
     const dialog = dialogRef.current;
-    if (!dialog.open) dialog.showModal();
+    const savedCity = readServiceCity(document.cookie);
+    if (!savedCity && !dialog.open) dialog.showModal();
 
     const controller = new AbortController();
     setLoading(true);
     setError("");
-    apiJson("/api/v1/cities", {
+    apiJson("/api/v1/customer/cities", {
       signal: AbortSignal.any([controller.signal, AbortSignal.timeout(6000)]),
     }).then(({ data }) => {
       if (!controller.signal.aborted) {
-        setCities(Array.isArray(data) ? data : []);
+        const available = Array.isArray(data) ? data.map((item) => typeof item === "string" ? item : item.name).filter(Boolean) : [];
+        setCities(available);
+        if (savedCity && !available.some((name) => name.toLowerCase() === savedCity.toLowerCase())) {
+          saveServiceCity("");
+          setCity("");
+          setQuery("");
+          if (!dialog.open) dialog.showModal();
+          window.dispatchEvent(new CustomEvent(SERVICE_CITY_CHANGED, { detail: "" }));
+        }
         setError("");
       }
     }).catch(() => {

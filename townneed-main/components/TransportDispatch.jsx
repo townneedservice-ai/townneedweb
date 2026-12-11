@@ -35,7 +35,7 @@ export function TransportDispatchList() {
   useEffect(() => {
     const controller = new AbortController();
     async function refresh() {
-      const params = new URLSearchParams({ ...filters, page });
+      const params = new URLSearchParams({ ...filters, page, pageSize: 10 });
       try {
         const [bookings, stats] = await Promise.all([
           transportRequest(adminTransportPath + "/bookings?" + params, { signal: controller.signal }),
@@ -126,29 +126,14 @@ export function TransportDispatchList() {
         </form>
         {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
         {!list && !error && <p role="status">Loading transport bookings…</p>}
-        {list && <><p className="text-sm">{list.total} transport bookings</p><BookingTable /><nav className="flex gap-3" aria-label="Booking pages"><button type="button" disabled={page === 1} onClick={() => setPage(page - 1)}>Previous</button><span>Page {page}</span><button type="button" disabled={page * 25 >= list.total} onClick={() => setPage(page + 1)}>Next</button></nav></>}
-        {false && <div className="grid gap-2">
-          <p className="text-sm">{list.total} bookings</p>
-          {list.bookings.map((item) => (
-            <article key={item.id} className={card}>
-              <div className="flex flex-wrap justify-between gap-2">
-                <div className="min-w-0">
-                  <h2 className="font-bold">{item.customerName} · {statusLabels[item.status]}</h2>
-                  <p className="break-all text-sm">{transportBookingReference(item.id)} · {item.customerMobile}</p>
-                  <p className="text-sm">{item.cityKey} · {item.trip.vehicleName} · {(item.trip.distanceMetres / 1000).toFixed(2)} km · Ride {fareAmount(item.fare.rideFareSubtotalMinor ?? item.fare.totalMinor, item.fare.currency)}{item.fare.platformFeeMinor ? ` · Fee ${fareAmount(item.fare.platformFeeMinor, item.fare.currency)}` : ""}{item.fare.taxMinor ? ` · ${item.fare.taxName || "Tax"} ${fareAmount(item.fare.taxMinor, item.fare.currency)}` : ""} · Total {fareAmount(item.fare.totalMinor, item.fare.currency)}</p>
-                  <p className="text-sm">{item.trip.pickupLabel || tripAddress(item.trip.pickupAddress, item.trip.pickupLandmark, item.trip.pickup)} → {item.trip.dropLabel || tripAddress(item.trip.dropAddress, item.trip.dropLandmark, item.trip.drop)}</p>
-                  <p className="text-sm">{item.status === "requested" ? "Awaiting driver assignment" : (item.assignments[0]?.vendorName || "Driver unavailable")} · {item.cashCollectedAt ? "Cash Collected" : "Cash Pending"} · {statusDate(item.createdAt)}</p>
-                </div>
-                <Link className="tn-btn tn-btn-outline self-start" href={"/admin/transport/bookings/" + item.id}>View Booking</Link>
-              </div>
-            </article>
-          ))}
-          <nav className="flex gap-3" aria-label="Booking pages">
-            <button type="button" disabled={page === 1} onClick={() => setPage(page - 1)}>Previous</button>
-            <span>Page {page}</span>
-            <button type="button" disabled={page * 25 >= list.total} onClick={() => setPage(page + 1)}>Next</button>
-          </nav>
-        </div>}
+        {list && <><p className="text-sm">{list.total} transport bookings</p><BookingTable /><nav className="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm" aria-label="Booking pages">
+          <span className="text-tn-muted">Showing {list.total === 0 ? 0 : (page - 1) * (list.pageSize || 10) + 1}-{Math.min(page * (list.pageSize || 10), list.total)} of {list.total}</span>
+          <div className="flex items-center gap-2">
+            <button type="button" className="tn-btn tn-btn-ghost py-2 text-xs" disabled={page === 1} onClick={() => setPage((current) => current - 1)}>Previous</button>
+            <span className="font-semibold text-tn-blue-deep">Page {page} of {Math.max(1, Math.ceil(list.total / (list.pageSize || 10)))}</span>
+            <button type="button" className="tn-btn tn-btn-ghost py-2 text-xs" disabled={page * (list.pageSize || 10) >= list.total} onClick={() => setPage((current) => current + 1)}>Next</button>
+          </div>
+        </nav></>}
       </div>
     </AdminShell>
   );

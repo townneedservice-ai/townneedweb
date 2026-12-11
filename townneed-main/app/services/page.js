@@ -12,6 +12,11 @@ import { categories as fallbackCategories, categoryImages } from "@/lib/site-dat
 
 const fallbackServices = [];
 
+function isTransportCategory(category) {
+  const label = String(category?.categoryLabel || category?.label || category?.name || "").trim().toLowerCase();
+  return category?.bookingType === "transport" || label === "transport" || label === "transport services";
+}
+
 function ArrowRightIcon({ className }) {
   return (
     <svg viewBox="0 0 20 20" fill="none" aria-hidden="true" className={className}>
@@ -164,12 +169,18 @@ function ServicesContent() {
   }, [urlCategory]);
 
   useEffect(() => {
+    if (urlCategory !== "all" && isTransportCategory({ label: urlCategory })) {
+      router.replace("/transport");
+    }
+  }, [router, urlCategory]);
+
+  useEffect(() => {
     const controller = new AbortController();
     const options = { signal: controller.signal };
 
     const savedCity = readServiceCity(document.cookie);
-    apiJson("/api/v1/cities", options).then(({ data }) => {
-      const supported = Array.isArray(data) ? data : [];
+    apiJson("/api/v1/customer/cities", options).then(({ data }) => {
+      const supported = Array.isArray(data) ? data.map((item) => typeof item === "string" ? item : item.name).filter(Boolean) : [];
       setCities(supported.length ? supported : (savedCity ? [savedCity] : []));
       const selected = supported.find((name) => name.toLowerCase() === savedCity.toLowerCase()) || savedCity || "";
       setLoading(Boolean(selected));
@@ -186,7 +197,7 @@ function ServicesContent() {
     });
 
     apiJson("/api/v1/meta", options).then((result) => {
-      if (result.categories?.length) setCategories(result.categories.filter((category) => category.label !== "Transport"));
+      if (result.categories?.length) setCategories(result.categories.filter((category) => !isTransportCategory(category)));
     }).catch(() => {});
 
     function applyFirstCity(event) {
@@ -210,7 +221,7 @@ function ServicesContent() {
     const controller = new AbortController();
     apiJson(`/api/v1/services?city=${encodeURIComponent(city)}`, { signal: controller.signal })
       .then(({ data }) => {
-        if (!controller.signal.aborted) setServices(Array.isArray(data) ? data.filter((service) => service.categoryLabel !== "Transport") : fallbackServices);
+        if (!controller.signal.aborted) setServices(Array.isArray(data) ? data.filter((service) => !isTransportCategory(service)) : fallbackServices);
       })
       .catch(() => {
         if (!controller.signal.aborted) setServicesError("Could not load services for this city.");
@@ -270,7 +281,7 @@ function ServicesContent() {
       return;
     }
 
-    if (categories.find((category) => category.label === value)?.bookingType === "transport") {
+    if (isTransportCategory(categories.find((category) => category.label === value))) {
       router.push("/transport");
       return;
     }

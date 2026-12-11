@@ -23,6 +23,23 @@ function socketHandler(fn) {
 async function start() {
   app.locals.prisma = prisma;
 
+  // Production currently uses `prisma db push` during container startup.
+  // Keep the wallet ledger append-only even when migrations are not replayed.
+  await prisma.$executeRawUnsafe(`
+    CREATE OR REPLACE FUNCTION townneed_prevent_transport_wallet_entry_mutation()
+    RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN
+      RAISE EXCEPTION 'Transport wallet ledger entries are immutable';
+    END;
+    $$;
+  `);
+  await prisma.$executeRawUnsafe(`DROP TRIGGER IF EXISTS transport_wallet_entry_immutable ON "TransportWalletEntry"`);
+  await prisma.$executeRawUnsafe(`
+    CREATE TRIGGER transport_wallet_entry_immutable
+    BEFORE UPDATE OR DELETE ON "TransportWalletEntry"
+    FOR EACH ROW EXECUTE FUNCTION townneed_prevent_transport_wallet_entry_mutation();
+  `);
+
   await ensureCustomerAuthSchema(prisma);
   await normalizeExistingBookingStatuses(prisma);
   await ensureCategoryTreeSchema(prisma);

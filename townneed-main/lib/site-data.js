@@ -16,13 +16,17 @@ export const categories = [
 ];
 
 export const categoryImages = {
-  Plumbing: "/categories/plumbing.png",
-  Electrical: "/categories/electrical.png",
+  Plumbing: "/categories/plumbing-premium.png",
+  Electrical: "/categories/electrical-premium.png",
   "Home cleaning": "/categories/cleaning.png",
-  "AC repair & service": "/categories/ac.png",
+  "AC repair & service": "/categories/ac-premium.png",
   Carpentry: "/categories/carpentry.png",
-  "Pest control": "/categories/pest.png",
-  "Appliance repair": "/categories/appliance.png",
+  "Pest control": "/categories/pest-premium.png",
+  "Appliance repair": "/categories/appliance-premium.png",
+  "Event Management": "/categories/event-premium.png",
+  "Event Services": "/categories/event-premium.png",
+  Transport: "/categories/transport-lineup.png",
+  "Transport Services": "/categories/transport-lineup.png",
   Painting: "/categories/painting.png",
   "Water & Utility Services": "/categories/watertanker.png",
 };

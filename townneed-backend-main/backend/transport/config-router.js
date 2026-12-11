@@ -130,6 +130,42 @@ function createTransportConfigRouter(requireAdminSession) {
     return { cities, categories, vehicleTypes, serviceAreas, feeTaxConfigs };
   }));
 
+  router.get("/city-availability", handle(async (db) => {
+    const [cities, areas, vehicleTypes, drivers] = await Promise.all([
+      db.city.findMany({ orderBy: { name: "asc" } }),
+      db.transportServiceArea.findMany({ include: { options: true } }),
+      db.transportVehicleType.findMany({ where: { active: true }, select: { id: true } }),
+      db.vendor.findMany({
+        where: { transportVerification: "verified", availabilityStatus: "available" },
+        select: { city: true, transportVehicles: { where: { active: true, verification: "verified" }, select: { vehicleTypeId: true } } },
+      }),
+    ]);
+    const rows = cities.map((city) => {
+      const area = areas.find((item) => item.cityKey === city.key);
+      const cityDrivers = drivers.filter((driver) => driver.city?.toLowerCase() === city.name.toLowerCase());
+      const configuredVehicles = area?.options.filter((option) => option.active && vehicleTypes.some((type) => type.id === option.vehicleTypeId)).length || 0;
+      const availableDrivers = cityDrivers.filter((driver) => driver.transportVehicles.length > 0).length;
+      const activeVehicles = cityDrivers.reduce((total, driver) => total + driver.transportVehicles.length, 0);
+      return { key: city.key, name: city.name, enabled: Boolean(area?.active), configuredVehicles, availableDrivers,
+        activeVehicles, serviceArea: Boolean(area?.boundary), lastUpdated: null };
+    });
+    return { rows, totals: { cities: rows.length, enabled: rows.filter((row) => row.enabled).length,
+      disabled: rows.filter((row) => !row.enabled).length, activeVehicles: rows.reduce((sum, row) => sum + row.activeVehicles, 0),
+      activeDrivers: rows.reduce((sum, row) => sum + row.availableDrivers, 0) } };
+  }));
+
+  router.patch("/city-availability/:cityKey", handle(async (db, { params, body }) => {
+    const cityKey = decodeURIComponent(params.cityKey || "").trim().toLowerCase();
+    if (!cityKey || typeof body?.enabled !== "boolean") throw new ConfigurationError("Choose a valid transport status.");
+    const city = await db.city.findUnique({ where: { key: cityKey } });
+    if (!city) throw new ConfigurationError("City not found.", 404);
+    const area = await db.transportServiceArea.findUnique({ where: { cityKey } });
+    if (!area && body.enabled) throw new ConfigurationError("Configure the transport service area before enabling this city.", 409);
+    if (!area) return { key: cityKey, enabled: false };
+    const updated = await db.transportServiceArea.update({ where: { cityKey }, data: { active: body.enabled } });
+    return { key: cityKey, enabled: updated.active };
+  }));
+
   router.put("/fee-tax/:scope", handle(async (db, { params, body }) => {
     const scope = decodeURIComponent(params.scope);
     if (!/^(global|city:[^:]+|vehicle:[0-9]+|city:[^:]+:vehicle:[0-9]+)$/.test(scope)) throw new ConfigurationError("Invalid fee and tax scope.");
@@ -228,7 +264,8 @@ function createTransportConfigRouter(requireAdminSession) {
   router.get("/vendors", handle(async (db) => db.vendor.findMany({
     where: { transportVehicles: { some: {} } },
     select: { id: true, name: true, city: true, mobileNumber: true, availabilityStatus: true, transportVerification: true,
-      transportLicence: true, transportVehicles: { include: { vehicleType: { include: { subcategory: true } } } } },
+      transportLicence: true, transportWallet: { select: { balanceMinor: true, reservedMinor: true, active: true } },
+      transportVehicles: { include: { vehicleType: { include: { subcategory: true } } } } },
     orderBy: { name: "asc" },
   })));
 
