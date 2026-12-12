@@ -5,6 +5,7 @@ const { activeServiceArea, validateTrip } = require("./location-router");
 const { TransportRequestError } = require("./transport-error");
 const { resolveFeeTaxConfig, applyFeeTax } = require("./fee-tax");
 const { bookingAssessment, requirement, walletAvailable, reserveWallet, settleWallet } = require("./wallet");
+const { sendTransportBookingTelegramNotification } = require("../telegram");
 
 const live = ["assigned", "confirmed"];
 const states = ["requested", "assigned", "confirmed", "picked_up", "completed", "cancelled"];
@@ -304,6 +305,7 @@ function customerRouter(getRoadRoute) {
           history: { create: { toStatus: "requested", actor: `customer:${userId}`, event: "request" } },
         }, include: details });
       });
+      await sendTransportBookingTelegramNotification(booking);
       return customerView(booking);
     } catch (error) {
       if (error.code !== "P2002") throw error;

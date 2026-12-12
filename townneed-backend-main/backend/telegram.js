@@ -66,8 +66,66 @@ async function sendBookingTelegramNotification(prisma, booking) {
   }
 }
 
+function buildTransportBookingNotificationMessage(booking) {
+  const trip = booking.trip || {};
+  const fare = booking.fare || {};
+  const amount = Number.isFinite(Number(fare.totalMinor))
+    ? `${fare.currency || "INR"} ${(Number(fare.totalMinor) / 100).toFixed(2)}`
+    : "-";
+  const distance = Number.isFinite(Number(fare.distanceMinor))
+    ? `${(Number(fare.distanceMinor) / 1000).toFixed(2)} km`
+    : "-";
+
+  return [
+    "New TownNeed Transport Booking",
+    `Booking ID: ${booking.id}`,
+    `Customer: ${booking.customerName || "-"}`,
+    `Mobile: ${booking.customerMobile || "-"}`,
+    `City: ${booking.cityKey || "-"}`,
+    `Vehicle: ${trip.vehicleName || `Vehicle ${booking.vehicleTypeId}`}`,
+    `Pickup: ${trip.pickupAddress || trip.pickupLabel || "-"}`,
+    `Drop: ${trip.dropAddress || trip.dropLabel || "-"}`,
+    `Distance: ${distance}`,
+    `Fare: ${amount}`,
+    "Status: Booking Requested",
+    "Please open the Transport Management panel to assign a driver.",
+  ].join("\n");
+}
+
+// Transport bookings use a separate Prisma model, so they do not have the
+// normal booking telegramStatus field. Notification failure must never fail a
+// successfully-created transport booking.
+async function sendTransportBookingTelegramNotification(booking) {
+  if (!isTelegramConfigured()) {
+    console.warn("[telegram] transport notification skipped: bot is not configured");
+    return { status: "NOT_CONFIGURED" };
+  }
+
+  try {
+    const response = await fetch(`https://api.telegram.org/bot${process.env.TELEGRAM_BOT_TOKEN}/sendMessage`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        chat_id: process.env.TELEGRAM_CHAT_ID,
+        text: buildTransportBookingNotificationMessage(booking),
+      }),
+      signal: AbortSignal.timeout(8000),
+    });
+    const payload = await response.json().catch(() => null);
+    if (!response.ok || !payload?.ok) {
+      throw new Error(payload?.description || `Telegram API responded with status ${response.status}`);
+    }
+    return { status: "SENT" };
+  } catch (error) {
+    console.error(`[telegram] Failed to send transport notification for booking ${booking.id}:`, error.message);
+    return { status: "FAILED" };
+  }
+}
+
 module.exports = {
   isTelegramConfigured,
   buildBookingNotificationMessage,
   sendBookingTelegramNotification,
+  buildTransportBookingNotificationMessage,
+  sendTransportBookingTelegramNotification,
 };
