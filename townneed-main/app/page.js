@@ -16,6 +16,15 @@ export const metadata = {
 };
 export const dynamic = "force-dynamic";
 
+function transportVehicleImage(label) {
+  const value = String(label || "").toLowerCase();
+  if (value.includes("auto")) return "/vehicles/auto-rickshaw.png";
+  if (value.includes("e-rick") || value.includes("electric")) return "/vehicles/e-rickshaw.png";
+  if (value.includes("load")) return "/vehicles/loading-auto.png";
+  if (value.includes("cab") || value.includes("taxi")) return "/vehicles/cab.png";
+  return null;
+}
+
 function TrustIcon({ type }) {
   switch (type) {
     case "shield":
@@ -680,16 +689,45 @@ export default async function HomePage() {
             </div>
 
             {transportEnabled && transportVehicles.length > 0 ? (
-              <section className="relative mt-7 aspect-[3/1] min-h-[220px] overflow-hidden rounded-[24px] border border-blue-100 bg-blue-50 shadow-[0_12px_30px_-20px_rgba(5,84,251,0.45)] sm:mt-8 sm:min-h-[250px]">
-                <img src="/transport/city-road-skyline-transparent.png" alt="" aria-hidden="true" className="absolute inset-0 h-full w-full object-cover object-bottom" />
-                <img src="/transport/book-your-ride-banner-transparent.png" alt="Book Your Ride Transport Services" className="absolute inset-0 z-10 h-full w-full object-contain" loading="eager" />
-                <span className="pointer-events-none absolute right-[7%] top-[22%] z-20 hidden h-7 w-6 -translate-y-1/2 place-items-center text-rose-500 drop-shadow-md lg:grid" aria-hidden="true">
-                  <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className="h-full w-full">
-                    <path d="M12 22s7-6.1 7-12A7 7 0 1 0 5 10c0 5.9 7 12 7 12Z" />
-                    <circle cx="12" cy="10" r="2.7" fill="white" />
-                  </svg>
-                </span>
-                <Link href="/transport" aria-label="Book Transport Now" className="absolute inset-0 z-30" />
+              <section className="relative mt-7 w-full min-w-0 max-w-full overflow-hidden rounded-[24px] border border-blue-100 bg-blue-50 shadow-[0_12px_30px_-20px_rgba(5,84,251,0.45)] sm:mt-8">
+                <img src="/transport/city-road-skyline-transparent.png" alt="" aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full object-cover object-bottom" />
+
+                <div className="relative z-10 grid gap-3 p-4 sm:hidden">
+                  <div className="text-center">
+                    <h3 className="flex items-center justify-center gap-2 text-[20px] font-bold leading-tight text-tn-blue-deep">
+                      <span aria-hidden="true" className="text-[22px] text-tn-blue">🚕</span> Book Your Ride
+                    </h3>
+                    <p className="mt-1 text-[17px] font-bold text-tn-blue">Transport Services</p>
+                    <p className="mx-auto mt-2 max-w-[30ch] text-[13px] leading-snug text-tn-ink/80">Affordable, safe and convenient local transport in your city.</p>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    {transportVehicles.slice(0, 4).map((vehicle) => {
+                      const image = transportVehicleImage(vehicle.label);
+                      return (
+                        <div key={vehicle.id} className="min-w-0 rounded-[14px] border border-white/80 bg-white/95 p-2 text-center shadow-sm">
+                          <div className="grid h-[76px] place-items-center overflow-hidden rounded-[11px] border border-slate-200 bg-slate-50">
+                            {image ? <img src={image} alt="" className="h-full w-full object-contain" loading="lazy" /> : <span className="px-1 text-xs text-tn-muted">{vehicle.label}</span>}
+                          </div>
+                          <p className="mt-1.5 truncate text-[12px] font-semibold text-tn-ink" title={vehicle.label}>{vehicle.label}</p>
+                        </div>
+                      );
+                    })}
+                  </div>
+                  <Link href="/transport" className="relative z-20 inline-flex min-h-11 w-full items-center justify-center rounded-full bg-tn-blue px-4 py-2.5 text-[14px] font-bold text-white shadow-sm">
+                    Book Transport Now <ArrowRightIcon className="ml-1 h-4 w-4" />
+                  </Link>
+                </div>
+
+                <div className="relative hidden aspect-[3/1] min-h-[250px] sm:block">
+                  <img src="/transport/book-your-ride-banner-transparent.png" alt="Book Your Ride Transport Services" className="absolute inset-0 z-10 h-full w-full object-contain" loading="eager" />
+                  <span className="pointer-events-none absolute right-[7%] top-[22%] z-20 hidden h-7 w-6 -translate-y-1/2 place-items-center text-rose-500 drop-shadow-md lg:grid" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className="h-full w-full">
+                      <path d="M12 22s7-6.1 7-12A7 7 0 1 0 5 10c0 5.9 7 12 7 12Z" />
+                      <circle cx="12" cy="10" r="2.7" fill="white" />
+                    </svg>
+                  </span>
+                  <Link href="/transport" aria-label="Book Transport Now" className="absolute inset-0 z-30" />
+                </div>
                 <div className="pointer-events-none absolute -bottom-16 -left-8 h-28 w-[56%] rotate-[4deg] rounded-[50%] bg-white/70" />
                 <div className="pointer-events-none absolute -right-10 bottom-[-62px] h-32 w-[60%] rotate-[-5deg] rounded-[50%] bg-white/70" />
               </section>
