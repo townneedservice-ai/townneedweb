@@ -45,7 +45,9 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           GOOGLE_MAPS_BACKEND_API_KEY: ${{ secrets.GOOGLE_MAPS_BACKEND_API_KEY }}
+          TRANSPORT_SESSION_SECRET: ${{ secrets.TRANSPORT_SESSION_SECRET }}
         run: |
+          if ($env:TRANSPORT_SESSION_SECRET.Length -lt 32) { throw "TRANSPORT_SESSION_SECRET must contain at least 32 characters." }
           @(
             "FRONTEND_DOMAIN=$env:FRONTEND_DOMAIN"
             "BACKEND_DOMAIN=$env:BACKEND_DOMAIN"
@@ -69,6 +71,7 @@ jobs:
             "TELEGRAM_BOT_TOKEN=$env:TELEGRAM_BOT_TOKEN"
             "TELEGRAM_CHAT_ID=$env:TELEGRAM_CHAT_ID"
             "GOOGLE_MAPS_BACKEND_API_KEY=$env:GOOGLE_MAPS_BACKEND_API_KEY"
+            "TRANSPORT_SESSION_SECRET=$env:TRANSPORT_SESSION_SECRET"
           ) | Set-Content -Path deploy/.env -Encoding utf8
 
       - name: Deploy containers
