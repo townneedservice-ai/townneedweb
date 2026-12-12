@@ -26,6 +26,22 @@ section[id] {
 
 body {
   margin: 0;
+  min-width: 0;
+  overflow-x: clip;
+}
+
+img,
+svg,
+video,
+canvas {
+  max-width: 100%;
+}
+
+input,
+select,
+textarea,
+button {
+  max-width: 100%;
 }
 
 a {
@@ -53,6 +69,27 @@ textarea {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+}
+
+/* Keep every page usable on narrow phones, including legacy fixed-width
+   content and independently rendered admin tables. Tables remain scrollable
+   inside their own panels; the document itself never becomes wider than the
+   viewport. */
+@media (max-width: 639px) {
+  .tn-container {
+    width: 100%;
+    max-width: 100%;
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+
+  [role="dialog"] {
+    max-width: calc(100vw - 24px);
+  }
+
+  table {
+    max-width: none;
   }
 }
 
