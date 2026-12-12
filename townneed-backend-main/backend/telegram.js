@@ -69,6 +69,17 @@ async function sendBookingTelegramNotification(prisma, booking) {
 function buildTransportBookingNotificationMessage(booking) {
   const trip = booking.trip || {};
   const fare = booking.fare || {};
+  const bookingReference = booking.reference || booking.bookingId || (() => {
+    const digits = String(booking.id || "").replace(/\D/g, "");
+    return `#TN-${digits.slice(-5).padStart(5, "0")}`;
+  })();
+  const locationText = (label, address, landmark, point) => {
+    const coordinates = Array.isArray(point) && point.length >= 2
+      ? `${Number(point[1]).toFixed(6)}, ${Number(point[0]).toFixed(6)}`
+      : "-";
+    const fullAddress = [address, landmark].filter(Boolean).join(", ") || coordinates;
+    return `${label || "-"}\n${fullAddress}`;
+  };
   const amount = Number.isFinite(Number(fare.totalMinor))
     ? `${fare.currency || "INR"} ${(Number(fare.totalMinor) / 100).toFixed(2)}`
     : "-";
@@ -78,13 +89,13 @@ function buildTransportBookingNotificationMessage(booking) {
 
   return [
     "New TownNeed Transport Booking",
-    `Booking ID: ${booking.id}`,
+    `Booking ID: ${bookingReference}`,
     `Customer: ${booking.customerName || "-"}`,
     `Mobile: ${booking.customerMobile || "-"}`,
     `City: ${booking.cityKey || "-"}`,
     `Vehicle: ${trip.vehicleName || `Vehicle ${booking.vehicleTypeId}`}`,
-    `Pickup: ${trip.pickupAddress || trip.pickupLabel || "-"}`,
-    `Drop: ${trip.dropAddress || trip.dropLabel || "-"}`,
+    `Pickup:\n${locationText(trip.pickupLabel, trip.pickupAddress, trip.pickupLandmark, trip.pickup)}`,
+    `Drop:\n${locationText(trip.dropLabel, trip.dropAddress, trip.dropLandmark, trip.drop)}`,
     `Distance: ${distance}`,
     `Fare: ${amount}`,
     "Status: Booking Requested",

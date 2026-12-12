@@ -139,15 +139,17 @@ const details = { assignments: { orderBy: { createdAt: "desc" } }, history: { or
 function customerView(booking) {
   const { assignments, history, ...record } = booking;
   const trip = { ...record.trip, vehicleName: displayVehicleName(record.trip?.vehicleName) };
+  const currentAssignment = assignments.find((item) => !item.releasedAt);
   const confirmed = ["confirmed", "picked_up", "completed"].includes(record.status)
     ? assignments.find((item) => item.confirmedAt && (!item.releasedAt || record.status === "completed"))
     : null;
+  const visibleDriver = confirmed || (record.status === "assigned" ? currentAssignment : null);
   return { id: record.id, cityKey: record.cityKey, trip, fare: record.fare, status: record.status,
     cashCollectedAt: record.cashCollectedAt, createdAt: record.createdAt,
     history: history.map(({ toStatus, event, createdAt, reason }) => ({
       toStatus, event, createdAt, reason: event === "cancel" ? reason : null,
     })),
-    driver: confirmed ? { name: confirmed.vendorName, mobile: confirmed.mobile, registrationNumber: confirmed.registrationNumber } : null };
+    driver: visibleDriver ? { name: visibleDriver.vendorName, mobile: visibleDriver.mobile, registrationNumber: visibleDriver.registrationNumber } : null };
 }
 
 function bookingFor(db, id, userId) {
