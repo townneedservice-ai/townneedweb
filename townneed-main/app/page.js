@@ -692,10 +692,10 @@ export default async function HomePage() {
               <section className="relative mt-7 w-full min-w-0 max-w-full overflow-hidden rounded-[24px] border border-blue-100 bg-blue-50 shadow-[0_12px_30px_-20px_rgba(5,84,251,0.45)] sm:mt-8">
                 <img src="/transport/city-road-skyline-transparent.png" alt="" aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full object-cover object-bottom" />
 
-                <div className="relative z-10 grid gap-3 p-4 sm:hidden">
+                <div className="relative z-10 grid gap-3 p-3.5 sm:hidden">
                   <div className="text-center">
                     <h3 className="flex items-center justify-center gap-2 text-[20px] font-bold leading-tight text-tn-blue-deep">
-                      <span aria-hidden="true" className="text-[22px] text-tn-blue">🚕</span> Book Your Ride
+                      <span className="grid h-7 w-7 place-items-center text-tn-blue" aria-hidden="true"><CategoryLineIcon type="transport" /></span> Book Your Ride
                     </h3>
                     <p className="mt-1 text-[17px] font-bold text-tn-blue">Transport Services</p>
                     <p className="mx-auto mt-2 max-w-[30ch] text-[13px] leading-snug text-tn-ink/80">Affordable, safe and convenient local transport in your city.</p>
@@ -704,9 +704,9 @@ export default async function HomePage() {
                     {transportVehicles.slice(0, 4).map((vehicle) => {
                       const image = transportVehicleImage(vehicle.label);
                       return (
-                        <div key={vehicle.id} className="min-w-0 rounded-[14px] border border-white/80 bg-white/95 p-2 text-center shadow-sm">
-                          <div className="grid h-[76px] place-items-center overflow-hidden rounded-[11px] border border-slate-200 bg-slate-50">
-                            {image ? <img src={image} alt="" className="h-full w-full object-contain" loading="lazy" /> : <span className="px-1 text-xs text-tn-muted">{vehicle.label}</span>}
+                        <div key={vehicle.id} className="grid min-h-[108px] min-w-0 grid-rows-[76px_auto] rounded-[14px] bg-white/95 px-2 py-1.5 text-center shadow-sm">
+                          <div className="grid min-h-0 place-items-center overflow-hidden">
+                            {image ? <img src={image} alt="" className="h-full w-full object-contain object-center" loading="eager" /> : <span className="px-1 text-xs text-tn-muted">{vehicle.label}</span>}
                           </div>
                           <p className="mt-1.5 truncate text-[12px] font-semibold text-tn-ink" title={vehicle.label}>{vehicle.label}</p>
                         </div>

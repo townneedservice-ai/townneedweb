@@ -153,7 +153,9 @@ export function WhatsAppWidget() {
     closeTimerRef.current = setTimeout(() => setOpen(false), 250);
   };
 
-  const MOBILE_NAV_CLEARANCE = 64;
+  // Keep the floating control above the mobile bottom navigation and away
+  // from full-width booking CTAs near the bottom of the viewport.
+  const MOBILE_NAV_CLEARANCE = 92;
 
   const positionStyle = useMemo(() => {
     if (!settings) return {};
