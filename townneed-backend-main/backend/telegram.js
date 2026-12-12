@@ -66,7 +66,7 @@ async function sendBookingTelegramNotification(prisma, booking) {
   }
 }
 
-function buildTransportBookingNotificationMessage(booking) {
+function buildTransportBookingNotificationMessage(booking, options = {}) {
   const trip = booking.trip || {};
   const fare = booking.fare || {};
   const bookingReference = booking.reference || booking.bookingId || (() => {
@@ -86,6 +86,7 @@ function buildTransportBookingNotificationMessage(booking) {
   const distance = Number.isFinite(Number(fare.distanceMinor))
     ? `${(Number(fare.distanceMinor) / 1000).toFixed(2)} km`
     : "-";
+  const status = options.status || "Booking Requested";
 
   return [
     "New TownNeed Transport Booking",
@@ -98,15 +99,18 @@ function buildTransportBookingNotificationMessage(booking) {
     `Drop:\n${locationText(trip.dropLabel, trip.dropAddress, trip.dropLandmark, trip.drop)}`,
     `Distance: ${distance}`,
     `Fare: ${amount}`,
-    "Status: Booking Requested",
-    "Please open the Transport Management panel to assign a driver.",
+    `Status: ${status}`,
+    ...(options.reason ? [`Cancellation reason: ${options.reason}`] : []),
+    status === "Booking Cancelled"
+      ? "The customer cancelled this transport booking."
+      : "Please open the Transport Management panel to assign a driver.",
   ].join("\n");
 }
 
 // Transport bookings use a separate Prisma model, so they do not have the
 // normal booking telegramStatus field. Notification failure must never fail a
 // successfully-created transport booking.
-async function sendTransportBookingTelegramNotification(booking) {
+async function sendTransportBookingTelegramNotification(booking, options = {}) {
   if (!isTelegramConfigured()) {
     console.warn("[telegram] transport notification skipped: bot is not configured");
     return { status: "NOT_CONFIGURED" };
@@ -118,7 +122,7 @@ async function sendTransportBookingTelegramNotification(booking) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         chat_id: process.env.TELEGRAM_CHAT_ID,
-        text: buildTransportBookingNotificationMessage(booking),
+        text: buildTransportBookingNotificationMessage(booking, options),
       }),
       signal: AbortSignal.timeout(8000),
     });

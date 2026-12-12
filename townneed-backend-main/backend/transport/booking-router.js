@@ -330,7 +330,8 @@ function customerRouter(getRoadRoute) {
     return customerView(booking);
   }, customerToken));
 
-  router.post("/bookings/:id/cancel", routeHandler((db, req, session) => db.$transaction(async (tx) => {
+  router.post("/bookings/:id/cancel", routeHandler(async (db, req, session) => {
+    const result = await db.$transaction(async (tx) => {
     const booking = await bookingFor(tx, req.params.id, session.userId);
     if (!booking) reject("Booking not found.", 404);
     if (!["requested", ...live].includes(booking.status)) reject("This ride can no longer be cancelled online.", 409);
@@ -341,8 +342,11 @@ function customerRouter(getRoadRoute) {
       bookingId: booking.id, fromStatus: booking.status, toStatus: "cancelled",
       actor: `customer:${session.userId}`, event: "cancel", reason,
     } });
-    return customerView(await bookingFor(tx, booking.id, session.userId));
-  }), customerToken));
+    return { booking: await bookingFor(tx, booking.id, session.userId), reason };
+    });
+    await sendTransportBookingTelegramNotification(result.booking, { status: "Booking Cancelled", reason: result.reason });
+    return customerView(result.booking);
+  }, customerToken));
   return router;
 }
 
