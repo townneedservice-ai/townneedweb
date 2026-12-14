@@ -276,7 +276,10 @@ function customerRouter(getRoadRoute) {
             vehicleTypeId: quote.vehicleTypeId,
             active: true,
             verification: "verified",
-            assignments: { none: { reservation: { isNot: null } } },
+            // A vehicle is unavailable only while it has a current assignment.
+            // Do not inspect the reservation relation here: released assignments
+            // are historical records and must not make a driver unavailable forever.
+            assignments: { none: { releasedAt: null } },
             vendor: {
               availabilityStatus: "available",
               transportVerification: "verified",
