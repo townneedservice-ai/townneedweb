@@ -1,6 +1,6 @@
 import { CustomerChrome } from "@/components/CustomerChrome";
 import Link from "next/link";
-import { TransportBookings } from "@/components/TransportCustomer";
+import { TransportBookingsRedesign } from "@/components/TransportBookingsRedesign";
 import { BookingsHub } from "@/components/BookingsHub";
 import { apiJson } from "@/lib/api";
 import { cookies } from "next/headers";
@@ -19,7 +19,7 @@ export const dynamic = "force-dynamic";
 export default async function BookingsPage({ searchParams }) {
   const resolvedSearchParams = await Promise.resolve(searchParams);
   if (resolvedSearchParams?.type === "transport") {
-    return <CustomerChrome active="booking" showFooter={false}><main><TransportBookings /></main></CustomerChrome>;
+    return <CustomerChrome active="booking" showFooter={false}><TransportBookingsRedesign /></CustomerChrome>;
   }
   const cookieStore = await cookies();
   const authToken =

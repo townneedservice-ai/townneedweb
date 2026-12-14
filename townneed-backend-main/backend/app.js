@@ -1349,8 +1349,8 @@ app.post("/api/v1/auth/login", async (req, res, next) => {
   try {
     const contactNumber = normalizeContactNumber(req.body?.contactNumber);
 
-    if (!contactNumber || !/^\d{8,15}$/.test(contactNumber)) {
-      return res.status(400).json({ error: "Enter a valid phone number with 8 to 15 digits" });
+    if (!contactNumber || !/^\d{10}$/.test(contactNumber)) {
+      return res.status(400).json({ error: "Enter a valid 10-digit phone number" });
     }
 
     const prisma = req.app.locals.prisma;
@@ -3061,6 +3061,7 @@ app.get("/api/v1/admin/reports/bookings", async (req, res, next) => {
 });
 
 app.use("/api/v1/admin/transport", require("./transport/config-router").createTransportConfigRouter(requireAdminSession));
+app.use("/api/v1/admin/transport", require("./transport/telegram-driver").createDriverTelegramRouter(requireAdminSession));
 const transportLocations = require("./transport/location-router").createLocationRouter();
 const transportBookings = require("./transport/booking-router");
 app.use("/api/v1/transport", transportLocations, transportBookings.customerRouter(transportLocations.getRoadRoute));

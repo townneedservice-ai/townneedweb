@@ -13,6 +13,7 @@ const links = [
     { href: "/admin/transport", label: "Transport Dashboard", icon: LayoutDashboard },
     { href: "/admin/transport/bookings", label: "Transport Bookings", icon: ClipboardList },
     { href: "/admin/transport/availability", label: "City Availability", icon: MapPin },
+    { href: "/admin/transport/auto-assignment", label: "Auto Assignment", icon: Settings },
     { href: "/admin/transport#vehicle-types", label: "Vehicle Types", icon: Truck },
     { href: "/admin/transport#service-area", label: "Service Area", icon: MapPin },
     { href: "/admin/transport#fare-management", label: "Fare Management", icon: BarChart3 },

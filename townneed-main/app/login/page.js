@@ -24,8 +24,8 @@ export default function UserLoginPage() {
     const normalizedContactNumber = contactNumber.replace(/\D/g, "");
     setError("");
 
-    if (!/^\d{8,15}$/.test(normalizedContactNumber)) {
-      setError("Enter a valid phone number with 8 to 15 digits.");
+    if (!/^\d{10}$/.test(normalizedContactNumber)) {
+      setError("Enter a valid 10-digit phone number.");
       return;
     }
 
@@ -79,7 +79,11 @@ export default function UserLoginPage() {
               type="tel"
               inputMode="numeric"
               value={contactNumber}
-              onChange={(event) => setContactNumber(event.target.value.replace(/[^0-9]/g, ""))}
+              onChange={(event) => setContactNumber(event.target.value.replace(/[^0-9]/g, "").slice(0, 10))}
+              minLength={10}
+              maxLength={10}
+              pattern="[0-9]{10}"
+              required
               className="w-full rounded-[12px] border border-tn-border bg-white px-4 py-3 text-[14px] text-tn-ink outline-none transition-colors focus:border-tn-blue"
               placeholder="Enter phone number"
               autoComplete="tel"

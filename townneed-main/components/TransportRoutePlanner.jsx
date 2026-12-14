@@ -5,6 +5,7 @@ import { TransportCheckout } from "./TransportCustomer";
 import { memo, useEffect, useRef, useState } from "react";
 import { apiJson } from "@/lib/api";
 import { readServiceCity, SERVICE_CITY_CHANGED } from "@/lib/service-city";
+import { loadGoogleMapsApi } from "./useGoogleMap";
 
 const base = "/api/v1/transport";
 const GoogleTransportMap = dynamic(() => import("./GoogleTransportMap"), { ssr: false, loading: () => <div className="h-[340px] rounded-2xl bg-slate-100 lg:h-[550px]" role="status">Loading Google map</div> });
@@ -15,6 +16,41 @@ function getLocation(path, params, signal) {
   return apiJson(`${base}${path}?${new URLSearchParams(params)}`, { signal });
 }
 
+async function browserAutocomplete(text, sessionToken, bounds) {
+  const maps = await loadGoogleMapsApi();
+  const { AutocompleteSuggestion, AutocompleteSessionToken } = await maps.importLibrary("places");
+  // The browser API requires its own session-token object. The backend token
+  // is intentionally not reused because it is a string UUID.
+  const token = new AutocompleteSessionToken();
+  const request = { input: text, includedRegionCodes: ["in"], sessionToken: token };
+  if (bounds) {
+    request.locationBias = {
+      center: { lat: Number(bounds.centerLat), lng: Number(bounds.centerLon) },
+      radius: 15000,
+    };
+  }
+  const response = await AutocompleteSuggestion.fetchAutocompleteSuggestions(request);
+  return (response.suggestions || []).map(({ placePrediction }) => ({
+    placeId: placePrediction?.placeId,
+    name: placePrediction?.structuredFormat?.mainText?.text || placePrediction?.text?.text || "",
+    address: placePrediction?.text?.text || "",
+  })).filter((place) => place.placeId && place.name);
+}
+
+async function browserPlaceDetails(placeId) {
+  const maps = await loadGoogleMapsApi();
+  const { Place } = await maps.importLibrary("places");
+  const place = new Place({ id: placeId });
+  await place.fetchFields({ fields: ["displayName", "formattedAddress", "location", "googleMapsURI"] });
+  if (!place.location) throw new Error("Google Maps returned an invalid location.");
+  return {
+    coordinates: [place.location.lng(), place.location.lat()],
+    name: place.displayName || "",
+    address: place.formattedAddress || "",
+    mapsUrl: place.googleMapsURI || "",
+  };
+}
+
 const PlaceFields = memo(function PlaceFields({ name, place, setQuery, setLandmark, onChoose, onPin, onConfirm, pinActive, disabled, confirming }) {
   return (
     <fieldset disabled={disabled} className="grid min-w-0 gap-2">
@@ -23,7 +59,7 @@ const PlaceFields = memo(function PlaceFields({ name, place, setQuery, setLandma
         <input className={inputClass} aria-label={`${name} address search`} value={place.query}
           onChange={(event) => setQuery(event.target.value)} placeholder="Search address or choose a pin" maxLength={120} />
       </div>
-      {place.status && <p role="status" className={`text-sm ${place.status.includes("accuracy") ? "text-amber-700" : "text-tn-muted"}`}>{place.status}</p>}
+      {place.status && !(place.coordinates && place.status.includes("Google Maps did not respond")) && <p role="status" className={`text-sm ${place.status.includes("accuracy") ? "text-amber-700" : "text-tn-muted"}`}>{place.status}</p>}
       {place.results.length > 0 && (
         <ul className="divide-y divide-tn-border rounded-lg border border-tn-border bg-white shadow-sm">
           {place.results.map((result, index) => (
@@ -160,7 +196,13 @@ export function TransportRoutePlanner({ preferredSubcategory = "" }) {
     const controller = startPlaceRequest(kind);
     updatePlace(kind, { results: [], status: "Searching…" });
     try {
-      const { data } = await getLocation("/locations/autocomplete", { cityKey: currentCity.current, q: text, sessionToken: placeSessions.current[kind] || "" }, controller.signal);
+      let data;
+      try {
+        ({ data } = await getLocation("/locations/autocomplete", { cityKey: currentCity.current, q: text, sessionToken: placeSessions.current[kind] || "" }, controller.signal));
+      } catch (failure) {
+        if (controller.signal.aborted) throw failure;
+        data = await browserAutocomplete(text, placeSessions.current[kind], bounds);
+      }
       if (!controller.signal.aborted && searchSequence.current[kind] === sequence) updatePlace(kind, { results: data.slice(0, 5), status: data.length ? "" : "No matching Google location found. Try another address or landmark." });
     } catch (failure) {
       if (!controller.signal.aborted && searchSequence.current[kind] === sequence) updatePlace(kind, { status: failure.status === 429 ? "Suggestions are temporarily rate-limited. Choose a pin on the map if needed." : failure.message });
@@ -187,9 +229,15 @@ export function TransportRoutePlanner({ preferredSubcategory = "" }) {
     const controller = startPlaceRequest(kind);
     updatePlace(kind, { results: [], status: "Loading selected location…" });
     try {
-      const { data } = await getLocation("/locations/details", {
-        cityKey: currentCity.current, placeId: result.placeId, sessionToken: sessionToken || "",
-      }, controller.signal);
+      let data;
+      try {
+        ({ data } = await getLocation("/locations/details", {
+          cityKey: currentCity.current, placeId: result.placeId, sessionToken: sessionToken || "",
+        }, controller.signal));
+      } catch (failure) {
+        if (controller.signal.aborted) throw failure;
+        data = await browserPlaceDetails(result.placeId);
+      }
       if (!controller.signal.aborted && searchSequence.current[kind] === selectionSequence) {
         // Place Details is authoritative. Never keep a prediction label if the
         // selected Place ID resolves to a different Google place.

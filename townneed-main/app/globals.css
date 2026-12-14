@@ -2,6 +2,12 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Telegram connection controls are only relevant for Telegram-enabled drivers. */
+section:has(input[type="radio"][value="whatsapp"]:checked) > div.mt-4 > button,
+section:has(input[type="radio"][value="whatsapp"]:checked) > p {
+  display: none;
+}
+
 :root {
   color-scheme: light;
   /* Offline-safe equivalents of the previous Google font roles. The browser

@@ -49,6 +49,7 @@ model Category {
 model City {
   transportServiceArea TransportServiceArea?
   categoryPriorities CategoryCityPriority[]
+  autoAssignmentSettings TransportAutoAssignmentSetting[]
 
   key  String @id
   name String
@@ -71,6 +72,9 @@ model Vendor {
   transportWallet TransportWallet?
   transportVehicles TransportVehicle[]
   transportAssignments TransportAssignment[]
+  telegramConnection TransportDriverTelegram?
+  telegramConnectionTokens TransportTelegramConnectionToken[]
+  assignmentAttempts TransportAssignmentAttempt[]
   transportLicence Json?
   transportVerification TransportVerification @default(pending)
 
@@ -93,6 +97,14 @@ model Vendor {
   address            String?
   serviceArea        String?
   availabilityStatus String   @default("available")
+  baseLocationAddress String?
+  baseLatitude Float?
+  baseLongitude Float?
+  basePlaceId String?
+  baseLocationConfirmed Boolean @default(false)
+  baseLocationUpdatedAt DateTime?
+  automaticRideNotifications Boolean @default(false)
+  transportNotificationMethod String @default("telegram")
   createdAt  DateTime @default(now())
 }
 
@@ -266,6 +278,7 @@ model TransportVehicleType {
   active            Boolean   @default(false)
   cityOptions       TransportCityVehicle[]
   vehicles          TransportVehicle[]
+  autoAssignmentSettings TransportAutoAssignmentSetting[]
 }
 
 model TransportServiceArea {
@@ -320,6 +333,7 @@ model TransportVehicle {
   vendorId           Int
   vendor             Vendor @relation(fields: [vendorId], references: [id], onDelete: Restrict)
   assignments       TransportAssignment[]
+  assignmentAttempts TransportAssignmentAttempt[]
   vehicleTypeId      Int
   vehicleType        TransportVehicleType @relation(fields: [vehicleTypeId], references: [id], onDelete: Restrict)
   registrationNumber String @unique
@@ -333,6 +347,62 @@ model TransportVehicle {
 
   @@index([vendorId, active, verification])
   @@index([vehicleTypeId])
+}
+
+model TransportDriverTelegram {
+  vendorId       Int      @id
+  vendor         Vendor   @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  telegramUserId String   @unique
+  chatId         String   @unique
+  username       String?
+  status         String   @default("connected")
+  connectedAt    DateTime @default(now())
+  disconnectedAt DateTime?
+  lastError      String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+}
+
+model TransportTelegramConnectionToken {
+  id        String   @id @default(uuid())
+  vendorId  Int
+  vendor    Vendor   @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  tokenHash String   @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime @default(now())
+
+  @@index([vendorId, expiresAt])
+}
+
+model TransportAutoAssignmentSetting {
+  id                        String   @id @default(uuid())
+  cityKey                   String
+  vehicleTypeId             Int?
+  enabled                   Boolean  @default(false)
+  strategy                  String   @default("nearest")
+  primaryRadiusKm           Float    @default(3)
+  extendedRadiusKm          Float    @default(5)
+  maxAttempts               Int      @default(5)
+  reminderMinutes           Int      @default(5)
+  responseTimeoutMinutes    Int      @default(10)
+  maxBookingWaitMinutes    Int      @default(30)
+  expandRadius              Boolean  @default(true)
+  walletValidation          Boolean  @default(true)
+  telegramNotification      Boolean  @default(true)
+  telegramAdminNotification Boolean  @default(true)
+  manualOverride            Boolean  @default(true)
+  automaticReassignment     Boolean  @default(true)
+  automaticCancellation     Boolean  @default(false)
+  updatedBy                 String?
+  createdAt                 DateTime @default(now())
+  updatedAt                 DateTime @updatedAt
+
+  city       City                  @relation(fields: [cityKey], references: [key], onDelete: Cascade)
+  vehicleType TransportVehicleType? @relation(fields: [vehicleTypeId], references: [id], onDelete: Cascade)
+
+  @@unique([cityKey, vehicleTypeId])
+  @@index([cityKey, enabled])
 }
 
 enum TransportTripStatus {
@@ -378,6 +448,7 @@ model TransportBooking {
   cashCollectedBy String?
   version        Int @default(0)
   assignments    TransportAssignment[]
+  assignmentAttempts TransportAssignmentAttempt[]
   history        TransportHistory[]
   createdAt      DateTime @default(now())
 
@@ -404,8 +475,39 @@ model TransportAssignment {
   releasedAt  DateTime?
   releaseReason String?
   reservation TransportReservation?
+  attempts    TransportAssignmentAttempt[]
 
   @@index([bookingId, createdAt])
+}
+
+model TransportAssignmentAttempt {
+  id                  String   @id @default(uuid())
+  bookingId           String
+  assignmentId        String?
+  vendorId             Int
+  vehicleId            Int
+  attemptNumber       Int
+  assignmentType      String   @default("automatic")
+  strategy            String?
+  estimatedDistanceKm Float?
+  status              String   @default("offered")
+  notificationStatus  String   @default("pending")
+  notificationSentAt  DateTime?
+  reminderSentAt      DateTime?
+  responseDeadline    DateTime?
+  respondedAt         DateTime?
+  responseReason      String?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  booking    TransportBooking    @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  assignment TransportAssignment? @relation(fields: [assignmentId], references: [id], onDelete: SetNull)
+  vendor     Vendor              @relation(fields: [vendorId], references: [id], onDelete: Restrict)
+  vehicle    TransportVehicle    @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
+
+  @@unique([bookingId, attemptNumber])
+  @@index([status, responseDeadline])
+  @@index([vendorId, status])
 }
 
 model TransportReservation {

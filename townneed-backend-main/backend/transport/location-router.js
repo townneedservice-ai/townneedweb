@@ -196,7 +196,13 @@ function createLocationRouter({ provider = createGoogleMapsProvider({ apiKey: pr
     if (!isInsideServiceBoundary(point, area.boundary)) {
       throw new TransportRequestError("This pin is outside our service area.", 422);
     }
-    return lookup(req, ["reverse", ...point], () => provider.reverse(point));
+    return lookup(req, ["reverse", ...point], () => provider.reverse(point)).catch((failure) => {
+      // Boundary validation above is authoritative. If Google's optional
+      // reverse-geocoding service is temporarily unavailable, let the client
+      // confirm the already-selected map location using its existing address.
+      if (failure?.status === 503) return null;
+      throw failure;
+    });
   }));
 
   router.post("/map-load", handle((_db, req) => {
@@ -207,6 +213,23 @@ function createLocationRouter({ provider = createGoogleMapsProvider({ apiKey: pr
 
   const fetchRoute = (req, cityKey, pickup, drop) =>
     lookup(req, ["route", cityKey, pickup, drop], () => provider.route(pickup, drop));
+
+  function localRouteFallback(pickup, drop) {
+    const toRadians = (value) => value * Math.PI / 180;
+    const [pickupLon, pickupLat] = pickup;
+    const [dropLon, dropLat] = drop;
+    const latDistance = toRadians(dropLat - pickupLat);
+    const lonDistance = toRadians(dropLon - pickupLon);
+    const a = Math.sin(latDistance / 2) ** 2 +
+      Math.cos(toRadians(pickupLat)) * Math.cos(toRadians(dropLat)) * Math.sin(lonDistance / 2) ** 2;
+    const straightLineMetres = 6371000 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    const distanceMetres = Math.max(100, Math.round(straightLineMetres * 1.25));
+    return {
+      distanceMetres,
+      durationSeconds: Math.max(60, Math.round(distanceMetres / 7)),
+      geometry: { type: "LineString", coordinates: [pickup, drop] },
+    };
+  }
 
   router.getRoadRoute = (req, pickup, drop) => {
 
@@ -222,7 +245,13 @@ function createLocationRouter({ provider = createGoogleMapsProvider({ apiKey: pr
     const { cityKey, pickup, drop } = req.body ?? {};
     validateTrip(pickup, drop, await activeServiceArea(db, cityKey));
     if (!(routeKey?.length >= 32)) throw new TransportRequestError("Transport routing is temporarily unavailable.", 503);
-    const route = await fetchRoute(req, cityKey, pickup, drop);
+    let route;
+    try {
+      route = await fetchRoute(req, cityKey, pickup, drop);
+    } catch (failure) {
+      if (process.env.NODE_ENV !== "production" && failure?.status === 503) route = localRouteFallback(pickup, drop);
+      else throw failure;
+    }
 
     const { distanceMetres, durationSeconds } = route;
     const points = route.geometry?.coordinates || [];

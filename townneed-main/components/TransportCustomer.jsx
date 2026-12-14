@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { CarFront, Package, Users } from "lucide-react";
+import { ArrowRight, CalendarDays, CarFront, Check, CheckCircle2, ChevronDown, Clipboard, Clock3, Copy, MapPin, Package, Phone, Route, Users, XCircle } from "lucide-react";
 import { CUSTOMER_AUTH_STORAGE_KEY, decodeJwtPayload, readStoredAuthToken } from "@/lib/session";
 import { fareAmount, mapPinUrl, statusLabels, transportBookingReference, transportPath, transportRequest, transportVehicleLabel, tripAddress } from "@/lib/transport";
 
@@ -189,6 +189,86 @@ export function TransportCheckout({ cityKey, places, route, preferredSubcategory
       {quote && <p className="text-xs text-tn-muted">Fare is locked for this booking request and validated again before confirmation.</p>}
     </section>
   );
+}
+
+const bookingStatusStyle = {
+  requested: "bg-amber-50 text-amber-700 ring-amber-200",
+  assigned: "bg-blue-50 text-blue-700 ring-blue-200",
+  confirmed: "bg-emerald-50 text-emerald-700 ring-emerald-200",
+  picked_up: "bg-violet-50 text-violet-700 ring-violet-200",
+  completed: "bg-emerald-50 text-emerald-700 ring-emerald-200",
+  cancelled: "bg-red-50 text-red-700 ring-red-200",
+};
+
+function bookingStatusLabel(status) {
+  return statusLabels[status] || "Booking status";
+}
+
+function fallbackBookingImage(booking) {
+  const name = String(booking?.trip?.vehicleName || "").toLowerCase();
+  if (name.includes("loading")) return "/vehicles/loading-auto.png";
+  if (name.includes("e-rickshaw") || name.includes("e rickshaw")) return "/vehicles/e-rickshaw.png";
+  if (name.includes("auto")) return "/vehicles/auto-rickshaw.png";
+  if (name.includes("cab") || name.includes("taxi")) return "/vehicles/cab.png";
+  return "";
+}
+
+function BookingVehicleImage({ booking, compact = false }) {
+  const fallback = fallbackBookingImage(booking);
+  const [source, setSource] = useState(booking.vehicleImage || fallback);
+  useEffect(() => setSource(booking.vehicleImage || fallback), [booking.vehicleImage, fallback]);
+  if (!source) return <CarFront className="h-10 w-10 text-tn-blue" aria-hidden="true" />;
+  return <img src={source} alt="" className={`${compact ? "h-20 w-24" : "h-28 w-32 sm:h-32 sm:w-40"} object-contain`} onError={() => setSource(fallback && source !== fallback ? fallback : "")} />;
+}
+
+function StatusBadge({ status }) {
+  return <span className={`inline-flex items-center rounded-full px-3 py-1 text-xs font-bold ring-1 ${bookingStatusStyle[status] || "bg-slate-50 text-slate-600 ring-slate-200"}`}>{bookingStatusLabel(status)}</span>;
+}
+
+function LocationBlock({ booking }) {
+  const pickup = booking.trip.pickupLabel || tripAddress(booking.trip.pickupAddress, booking.trip.pickupLandmark, booking.trip.pickup);
+  const drop = booking.trip.dropLabel || tripAddress(booking.trip.dropAddress, booking.trip.dropLandmark, booking.trip.drop);
+  return <div className="grid gap-3 rounded-2xl bg-slate-50 p-4 md:grid-cols-[1fr_auto_1fr] md:items-center">
+    <a className="flex min-w-0 items-start gap-3 rounded-xl p-2 transition hover:bg-white" href={mapPinUrl(booking.trip.pickup)} target="_blank" rel="noreferrer"><MapPin className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600" /><span className="min-w-0"><small className="block font-semibold uppercase tracking-wide text-slate-500">Pickup</small><strong className="block break-words text-tn-blue-deep">{pickup}</strong></span></a>
+    <ArrowRight className="hidden h-5 w-5 text-tn-blue md:block" aria-hidden="true" />
+    <div className="ml-2 h-6 border-l-2 border-dashed border-tn-blue/30 md:hidden" aria-hidden="true" />
+    <a className="flex min-w-0 items-start gap-3 rounded-xl p-2 transition hover:bg-white" href={mapPinUrl(booking.trip.drop)} target="_blank" rel="noreferrer"><MapPin className="mt-0.5 h-5 w-5 shrink-0 text-red-500" /><span className="min-w-0"><small className="block font-semibold uppercase tracking-wide text-slate-500">Drop</small><strong className="block break-words text-tn-blue-deep">{drop}</strong></span></a>
+  </div>;
+}
+
+function Timeline({ booking }) {
+  return <ol className="grid gap-0 md:grid-cols-4">
+    {booking.history?.map((item, index) => <li key={`${item.createdAt}-${index}`} className="relative flex gap-3 pb-4 last:pb-0 md:block md:pb-0 md:pr-3">
+      <span className="relative z-10 grid h-7 w-7 shrink-0 place-items-center rounded-full bg-emerald-100 text-emerald-700 ring-4 ring-white"><Check size={15} strokeWidth={3} /></span>
+      <span className="absolute left-3 top-7 h-full border-l border-emerald-200 md:left-3 md:top-3 md:h-px md:w-full md:border-l-0 md:border-t" />
+      <span className="block min-w-0"><strong className="block text-sm text-tn-blue-deep">{item.event === "cash" ? "Cash Collected" : bookingStatusLabel(item.toStatus)}</strong><time className="block text-xs text-tn-muted">{new Date(item.createdAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}</time>{item.reason && <span className="block break-words text-xs text-red-600">{item.reason}</span>}</span>
+    </li>)}
+  </ol>;
+}
+
+function TransportBookingCard({ booking, onCancel, working }) {
+  const [expanded, setExpanded] = useState(true);
+  const [copied, setCopied] = useState(false);
+  const reference = transportBookingReference(booking.id);
+  async function copyReference() {
+    try { await navigator.clipboard.writeText(reference); setCopied(true); window.setTimeout(() => setCopied(false), 1800); } catch (_error) { /* Clipboard is optional. */ }
+  }
+  return <article className="overflow-hidden rounded-[22px] border border-tn-border bg-white shadow-[0_16px_42px_rgba(13,38,96,0.08)]">
+    <div className="flex flex-wrap items-center justify-between gap-4 border-b border-tn-border/70 p-4 sm:p-5">
+      <div className="flex min-w-0 items-center gap-3"><div className="grid h-24 w-28 shrink-0 place-items-center rounded-2xl bg-tn-blue-tint/50"><BookingVehicleImage booking={booking} compact /></div><div className="min-w-0"><h2 className="truncate text-lg font-bold text-tn-blue-deep">{booking.trip.vehicleName} Booking</h2><div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-tn-muted"><span className="font-mono font-semibold">{reference}</span><button type="button" onClick={copyReference} className="inline-flex items-center gap-1 rounded-md px-1.5 py-1 font-semibold text-tn-blue hover:bg-tn-blue-tint" aria-label="Copy booking ID">{copied ? <Check size={13} /> : <Copy size={13} />}{copied ? "Copied" : "Copy ID"}</button></div><p className="mt-1 flex items-center gap-1 text-xs text-tn-muted"><CalendarDays size={13} />{new Date(booking.createdAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}</p></div></div>
+      <div className="flex items-center gap-3"><StatusBadge status={booking.status} /><button type="button" onClick={() => setExpanded((value) => !value)} className="grid h-9 w-9 place-items-center rounded-full border border-tn-border text-tn-blue-deep" aria-label={expanded ? "Collapse booking" : "Expand booking"}><ChevronDown className={`h-4 w-4 transition ${expanded ? "rotate-180" : ""}`} /></button></div>
+    </div>
+    {!expanded ? <div className="grid gap-3 p-4 text-sm sm:grid-cols-3 sm:p-5"><LocationBlock booking={booking} /><div className="sm:col-span-2"><strong>{fareAmount(booking.fare.totalMinor, booking.fare.currency)}</strong><span className="ml-2 text-tn-muted">{booking.trip.distanceMetres ? `${(booking.trip.distanceMetres / 1000).toFixed(2)} km` : ""}</span></div></div> : <div className="grid gap-5 p-4 sm:p-5">
+      <LocationBlock booking={booking} />
+      <div className="grid gap-4 lg:grid-cols-2">
+        <section className="rounded-2xl border border-tn-border p-4"><h3 className="mb-3 flex items-center gap-2 font-bold text-tn-blue-deep"><Route size={18} /> Fare Details</h3><FareBreakdown fare={booking.fare} /></section>
+        <section className="rounded-2xl border border-tn-border p-4"><h3 className="mb-3 font-bold text-tn-blue-deep">Payment &amp; Driver Details</h3><dl className="grid gap-2 text-sm"><div className="flex justify-between gap-3"><dt className="text-tn-muted">Payment method</dt><dd className="font-semibold">Cash</dd></div><div className="flex justify-between gap-3"><dt className="text-tn-muted">Payment status</dt><dd className="font-semibold">{booking.cashCollectedAt ? "Cash Collected" : "Cash Pending"}</dd></div></dl>{booking.driver ? <div className="mt-4 rounded-xl bg-slate-50 p-3"><p className="font-bold text-tn-blue-deep">{booking.driver.name}</p>{booking.driver.registrationNumber && <p className="text-sm text-tn-muted">Vehicle No: {booking.driver.registrationNumber}</p>}{booking.driver.mobile && <a className="mt-2 inline-flex items-center gap-2 font-semibold text-tn-blue" href={`tel:${booking.driver.mobile}`}><Phone size={15} /> Call Driver</a>}</div> : <p className="mt-4 rounded-xl bg-slate-50 p-3 text-sm text-tn-muted">Your driver will be assigned shortly.</p>}</section>
+      </div>
+      <section className="rounded-2xl border border-tn-border p-4"><h3 className="mb-4 flex items-center gap-2 font-bold text-tn-blue-deep"><Clock3 size={18} /> Booking Timeline</h3>{booking.history?.length ? <Timeline booking={booking} /> : <p className="text-sm text-tn-muted">Timeline will appear here.</p>}</section>
+      {booking.trip.instructions && <p className="rounded-xl bg-blue-50 p-3 text-sm text-blue-900"><strong>Instructions:</strong> {booking.trip.instructions}</p>}
+      {["requested", "assigned", "confirmed"].includes(booking.status) && <form className="flex flex-wrap items-end gap-3 border-t border-tn-border pt-4" onSubmit={(event) => onCancel(event, booking)}><label className="grid min-w-0 flex-1 gap-1 text-sm font-semibold">Cancellation reason<input className={input} required maxLength={300} name="reason" placeholder="Tell us why you are cancelling" /></label><button type="submit" disabled={Boolean(working)} className="tn-btn tn-btn-outline">{working ? "Cancelling…" : "Cancel booking"}</button></form>}
+    </div>}
+  </article>;
 }
 
 export function TransportBookings() {

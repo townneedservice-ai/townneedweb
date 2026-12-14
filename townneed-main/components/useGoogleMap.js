@@ -23,7 +23,7 @@ function loadGoogleMaps() {
       }
       const timer = setTimeout(() => finish(new Error("Google Maps timed out.")), 15000);
       window[callback] = () => finish();
-      script.src = "https://maps.googleapis.com/maps/api/js?" + new URLSearchParams({ key, v: "weekly", loading: "async", callback });
+        script.src = "https://maps.googleapis.com/maps/api/js?" + new URLSearchParams({ key, v: "weekly", libraries: "places", loading: "async", callback });
       script.async = true;
       script.onerror = () => finish(new Error("Google Maps could not be loaded."));
       document.head.appendChild(script);
@@ -33,6 +33,12 @@ function loadGoogleMaps() {
     });
   }
   return googleMapsPromise;
+}
+
+// Shared loader for Places (New) consumers that need autocomplete without
+// duplicating the Google Maps script or creating a second global callback.
+export function loadGoogleMapsApi() {
+  return loadGoogleMaps();
 }
 
 export function useGoogleMap(container) {

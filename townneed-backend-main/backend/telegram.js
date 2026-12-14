@@ -2,6 +2,56 @@ function isTelegramConfigured() {
   return Boolean(process.env.TELEGRAM_BOT_TOKEN && process.env.TELEGRAM_CHAT_ID);
 }
 
+function telegramApiUrl(method) {
+  return `https://api.telegram.org/bot${process.env.TELEGRAM_BOT_TOKEN}/${method}`;
+}
+
+async function sendTelegramMessage(chatId, text, replyMarkup) {
+  if (!process.env.TELEGRAM_BOT_TOKEN || !chatId) return { status: "NOT_CONFIGURED" };
+  const response = await fetch(telegramApiUrl("sendMessage"), {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ chat_id: chatId, text, reply_markup: replyMarkup }),
+    signal: AbortSignal.timeout(8000),
+  });
+  const payload = await response.json().catch(() => null);
+  if (!response.ok || !payload?.ok) throw new Error(payload?.description || `Telegram API responded with status ${response.status}`);
+  return { status: "SENT", messageId: payload.result?.message_id };
+}
+
+function mapLink(point) {
+  return Array.isArray(point) && point.length >= 2
+    ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${point[1]},${point[0]}`)}` : null;
+}
+
+function buildDriverRideRequestMessage(booking, driverName, attempt) {
+  const trip = booking.trip || {};
+  const fare = booking.fare || {};
+  const amount = Number.isFinite(Number(fare.totalMinor)) ? `₹${(Number(fare.totalMinor) / 100).toFixed(2)}` : "-";
+  const pickup = trip.pickupLabel || trip.pickupAddress || "Pickup location confirmed";
+  const drop = trip.dropLabel || trip.dropAddress || "Drop location confirmed";
+  return [
+    "🚖 TOWNNEED TRANSPORT", "", "🔔 NEW RIDE REQUEST", "",
+    `Hello ${driverName || "Driver"}, a new ride request is waiting for your response.`, "",
+    `Booking ID: #${String(booking.id).slice(-8).toUpperCase()}`,
+    `Vehicle: ${trip.vehicleName || "Transport"}`,
+    `Pickup: ${pickup}`,
+    `Drop: ${drop}`,
+    `Fare: ${amount} · Cash`,
+    `Response deadline: ${attempt.responseDeadline ? new Date(attempt.responseDeadline).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }) : "-"}`,
+    "", "Please accept or decline this ride using the buttons below.", "Thank you for partnering with TownNeed.",
+  ].join("\n");
+}
+
+async function sendDriverRideRequest(booking, driver, attempt) {
+  const pickupUrl = mapLink(booking.trip?.pickup);
+  const dropUrl = mapLink(booking.trip?.drop);
+  const replyMarkup = { inline_keyboard: [
+    [{ text: "✅ Accept Ride", callback_data: `tn_accept:${attempt.id}` }, { text: "❌ Decline Ride", callback_data: `tn_decline:${attempt.id}` }],
+    [{ text: "📍 View Pickup", url: pickupUrl || "https://maps.google.com" }, { text: "🏁 View Drop", url: dropUrl || "https://maps.google.com" }],
+  ] };
+  return sendTelegramMessage(driver.telegramConnection.chatId, buildDriverRideRequestMessage(booking, driver.name, attempt), replyMarkup);
+}
+
 function buildBookingNotificationMessage(booking) {
   const location = booking.address ? `${booking.address}, ${booking.locality}` : booking.locality;
 
@@ -143,4 +193,7 @@ module.exports = {
   sendBookingTelegramNotification,
   buildTransportBookingNotificationMessage,
   sendTransportBookingTelegramNotification,
+  sendDriverRideRequest,
+  buildDriverRideRequestMessage,
+  sendTelegramMessage,
 };
