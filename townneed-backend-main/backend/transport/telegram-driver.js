@@ -7,9 +7,9 @@ const { offerNextDriver } = require("./auto-assignment");
 function tokenHash(token) { return createHash("sha256").update(token).digest("hex"); }
 function apiUrl(method) { return `https://api.telegram.org/bot${process.env.TELEGRAM_BOT_TOKEN}/${method}`; }
 
-async function telegramCall(method, body) {
+async function telegramCall(method, body, timeoutMs = 10000) {
   if (!process.env.TELEGRAM_BOT_TOKEN) return null;
-  const response = await fetch(apiUrl(method), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(10000) });
+  const response = await fetch(apiUrl(method), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs) });
   const payload = await response.json().catch(() => null);
   if (!response.ok || !payload?.ok) throw new Error(payload?.description || `Telegram ${method} failed`);
   return payload.result;
@@ -120,7 +120,10 @@ function startDriverTelegramPolling(prisma) {
     if (busy) return;
     busy = true;
     try {
-      const updates = await telegramCall("getUpdates", { offset, timeout: 20, allowed_updates: ["message", "callback_query"] });
+      // Telegram holds this request for up to 20 seconds when there are no updates.
+      // Keep the HTTP timeout longer than Telegram's long-poll timeout, otherwise
+      // every poll is aborted locally before Telegram can return an empty result.
+      const updates = await telegramCall("getUpdates", { offset, timeout: 20, allowed_updates: ["message", "callback_query"] }, 35000);
       for (const update of updates || []) { offset = Math.max(offset, update.update_id + 1); await handleDriverUpdate(prisma, update); }
     } catch (error) { console.error("[telegram-driver] polling failed:", error.message); }
     finally { busy = false; }
