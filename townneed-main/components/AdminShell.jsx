@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { BarChart3, ChevronDown, ChevronRight, ClipboardList, FolderTree, Headset, LayoutDashboard, MapPin, Menu, Settings, Truck, UserRound, Users, Wrench, X } from "lucide-react";
+import { BarChart3, ChevronDown, ChevronRight, ClipboardList, FileText, FolderTree, Headset, LayoutDashboard, MapPin, Menu, Settings, Truck, UserRound, Users, Wrench, X } from "lucide-react";
 import { ADMIN_AUTH_COOKIE, ADMIN_AUTH_STORAGE_KEY, clearBrowserCookie, decodeJwtPayload, readStoredAuthToken } from "@/lib/session";
 
 const links = [
@@ -31,6 +31,7 @@ const links = [
   { href: "/admin/customers", label: "Customers", icon: UserRound },
   { href: "/admin/support", label: "Support", icon: Headset },
   { href: "/admin/reports", label: "Reports", icon: BarChart3 },
+  { href: "/admin/policies", label: "Policies", icon: FileText },
   { href: "/admin/settings", label: "Settings", icon: Settings },
 ];
 

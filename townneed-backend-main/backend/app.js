@@ -2740,6 +2740,72 @@ app.get("/api/support/admin/stats", async (req, res, next) => {
 
 const whatsapp = require("./whatsapp");
 
+const policySlugPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+function policyInput(body = {}, current = {}) {
+  const title = body.title === undefined ? current.title : String(body.title || "").trim();
+  const content = body.content === undefined ? current.content : String(body.content || "").trim();
+  if (!title || title.length > 120) throw new Error("Policy title is required and must be 120 characters or fewer.");
+  if (!content || content.length > 200000) throw new Error("Policy content is required and must be 200,000 characters or fewer.");
+  return { title, content, published: body.published === undefined ? Boolean(current.published) : Boolean(body.published) };
+}
+
+app.get("/api/v1/policies/:slug", async (req, res, next) => {
+  try {
+    const slug = String(req.params.slug || "").trim().toLowerCase();
+    if (!policySlugPattern.test(slug)) return res.status(404).json({ error: "Policy not found." });
+    const policy = await req.app.locals.prisma.policyPage.findUnique({ where: { slug } });
+    if (!policy || !policy.published) return res.status(404).json({ error: "Policy not found." });
+    res.json({ data: policy });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.get("/api/v1/admin/policies", async (req, res, next) => {
+  try {
+    const session = getAuthSession(req);
+    if (!session || session.role !== "admin") return res.status(401).json({ error: "Unauthorized." });
+    const policies = await req.app.locals.prisma.policyPage.findMany({ orderBy: [{ published: "desc" }, { title: "asc" }] });
+    res.json({ data: policies });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post("/api/v1/admin/policies", async (req, res, next) => {
+  try {
+    const session = getAuthSession(req);
+    if (!session || session.role !== "admin") return res.status(401).json({ error: "Unauthorized." });
+    const slug = String(req.body?.slug || "").trim().toLowerCase();
+    if (!policySlugPattern.test(slug)) return res.status(400).json({ error: "Slug may contain lowercase letters, numbers, and hyphens only." });
+    const input = policyInput(req.body);
+    const policy = await req.app.locals.prisma.policyPage.create({ data: { slug, ...input, updatedBy: session.email || session.name || "admin" } });
+    res.status(201).json({ data: policy });
+  } catch (error) {
+    if (error.code === "P2002") return res.status(409).json({ error: "A policy with this slug already exists." });
+    if (error.message?.startsWith("Policy ")) return res.status(400).json({ error: error.message });
+    next(error);
+  }
+});
+
+app.put("/api/v1/admin/policies/:slug", async (req, res, next) => {
+  try {
+    const session = getAuthSession(req);
+    if (!session || session.role !== "admin") return res.status(401).json({ error: "Unauthorized." });
+    const slug = String(req.params.slug || "").trim().toLowerCase();
+    if (!policySlugPattern.test(slug)) return res.status(400).json({ error: "Invalid policy slug." });
+    const existing = await req.app.locals.prisma.policyPage.findUnique({ where: { slug } });
+    if (!existing) return res.status(404).json({ error: "Policy not found." });
+    const input = policyInput(req.body, existing);
+    const policy = await req.app.locals.prisma.policyPage.update({ where: { slug }, data: { ...input, updatedBy: session.email || session.name || "admin" } });
+    res.json({ data: policy });
+  } catch (error) {
+    if (error.message?.startsWith("Policy ")) return res.status(400).json({ error: error.message });
+    next(error);
+  }
+});
+
 app.get("/api/whatsapp/settings", async (req, res, next) => {
   try {
     const settings = await whatsapp.getSettings(req.app.locals.prisma);

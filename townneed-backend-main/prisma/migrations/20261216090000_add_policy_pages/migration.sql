@@ -1,0 +1,25 @@
+CREATE TABLE "PolicyPage" (
+    "id" TEXT NOT NULL,
+    "slug" TEXT NOT NULL,
+    "title" TEXT NOT NULL,
+    "content" TEXT NOT NULL,
+    "published" BOOLEAN NOT NULL DEFAULT false,
+    "updatedBy" TEXT,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "PolicyPage_pkey" PRIMARY KEY ("id")
+);
+
+CREATE UNIQUE INDEX "PolicyPage_slug_key" ON "PolicyPage"("slug");
+CREATE INDEX "PolicyPage_published_idx" ON "PolicyPage"("published");
+
+INSERT INTO "PolicyPage" ("id", "slug", "title", "content", "published", "updatedAt") VALUES
+  ('11111111-1111-4111-8111-111111111111', 'privacy-policy', 'Privacy Policy', 'This policy is being prepared. Please check back soon.', false, CURRENT_TIMESTAMP),
+  ('22222222-2222-4222-8222-222222222222', 'terms-and-conditions', 'Terms & Conditions', 'This policy is being prepared. Please check back soon.', false, CURRENT_TIMESTAMP),
+  ('33333333-3333-4333-8333-333333333333', 'cancellation-refund', 'Cancellation & Refund Policy', 'This policy is being prepared. Please check back soon.', false, CURRENT_TIMESTAMP),
+  ('44444444-4444-4444-8444-444444444444', 'transport-safety', 'Transport Safety Policy', 'This policy is being prepared. Please check back soon.', false, CURRENT_TIMESTAMP),
+  ('55555555-5555-4555-8555-555555555555', 'vendor-driver-terms', 'Vendor & Driver Terms', 'This policy is being prepared. Please check back soon.', false, CURRENT_TIMESTAMP),
+  ('66666666-6666-4666-8666-666666666666', 'payment-policy', 'Payment Policy', 'This policy is being prepared. Please check back soon.', false, CURRENT_TIMESTAMP),
+  ('77777777-7777-4777-8777-777777777777', 'grievance-redressal', 'Grievance Redressal', 'This policy is being prepared. Please check back soon.', false, CURRENT_TIMESTAMP),
+  ('88888888-8888-4888-8888-888888888888', 'cookie-policy', 'Cookie Policy', 'This policy is being prepared. Please check back soon.', false, CURRENT_TIMESTAMP);

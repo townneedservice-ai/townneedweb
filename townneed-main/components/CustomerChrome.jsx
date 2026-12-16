@@ -389,6 +389,14 @@ export function CustomerChrome({ active = "home", children, showFooter = true })
                   <li><Link href="/support/new" className="transition-colors hover:text-white">Raise a Ticket</Link></li>
                   <li><Link href="/help" className="transition-colors hover:text-white">Help Center</Link></li>
                   <li><Link href="/cancellation" className="transition-colors hover:text-white">Cancellations</Link></li>
+                  <li><Link href="/policies/privacy-policy" className="transition-colors hover:text-white">Privacy Policy</Link></li>
+                  <li><Link href="/policies/terms-and-conditions" className="transition-colors hover:text-white">Terms &amp; Conditions</Link></li>
+                  <li><Link href="/policies/cancellation-refund" className="transition-colors hover:text-white">Cancellation &amp; Refund</Link></li>
+                  <li><Link href="/policies/transport-safety" className="transition-colors hover:text-white">Transport Safety</Link></li>
+                  <li><Link href="/policies/vendor-driver-terms" className="transition-colors hover:text-white">Vendor &amp; Driver Terms</Link></li>
+                  <li><Link href="/policies/payment-policy" className="transition-colors hover:text-white">Payment Policy</Link></li>
+                  <li><Link href="/policies/grievance-redressal" className="transition-colors hover:text-white">Grievance Redressal</Link></li>
+                  <li><Link href="/policies/cookie-policy" className="transition-colors hover:text-white">Cookie Policy</Link></li>
                   <li><Link href="/contact" className="transition-colors hover:text-white">Contact Us</Link></li>
                 </ul>
               </div>
