@@ -43,27 +43,63 @@ export function whatsappMessageLink(rawNumber, message) {
   return { message, url: `https://wa.me/${number}?text=${encodeURIComponent(message)}` };
 }
 
-export function whatsappLink(booking, assignment) {
+export function transportWhatsAppMessage(booking, assignment = {}) {
   const { trip, fare } = booking;
-  const loading = trip.loading;
-  const lines = [
-    `TownNeed transport booking ${transportBookingReference(booking.id)}`,
-    `Customer: ${booking.customerName} (${booking.customerMobile})`,
-    `Pickup: ${trip.pickupLabel || tripAddress(trip.pickupAddress, trip.pickupLandmark, trip.pickup)}`,
-    mapPinUrl(trip.pickup),
-    `Drop: ${trip.dropLabel || tripAddress(trip.dropAddress, trip.dropLandmark, trip.drop)}`,
-    mapPinUrl(trip.drop),
-    `Vehicle: ${trip.vehicleName}`,
-    `Road distance: ${(trip.distanceMetres / 1000).toFixed(2)} km`,
-    `Estimated duration: ${Math.ceil(trip.durationSeconds / 60)} min`,
-    `Ride fare: ${fareAmount(fare.rideFareSubtotalMinor ?? fare.totalMinor, fare.currency)}`,
-    ...(fare.platformFeeMinor ? [`Platform fee: ${fareAmount(fare.platformFeeMinor, fare.currency)}`] : []),
-    ...(fare.taxMinor ? [`${fare.taxName || "Tax"}: ${fareAmount(fare.taxMinor, fare.currency)}`] : []),
-    `Confirmed fare: ${fareAmount(fare.totalMinor, fare.currency)}`,
-    "Payment: Cash",
-    ...(loading ? [`Loading: ${loading.type}, ${loading.weightKg} kg, helper ${loading.helper ? "required" : "not required"}. ${loading.description}`] : []),
-    `Additional instructions: ${trip.instructions || "None"}`,
-    "Please call the customer and confirm the booking and pickup location before proceeding to the pickup point.",
-  ];
-  return whatsappMessageLink(assignment.whatsapp, lines.join("\n"));
+  const driverName = String(assignment.vendorName || assignment.name || "Assigned driver").trim();
+  const location = (kind) => {
+    const label = trip[`${kind}Label`];
+    const address = trip[`${kind}Address`];
+    const landmark = trip[`${kind}Landmark`];
+    const point = trip[kind];
+    return [...new Set([label, address, landmark].filter(Boolean)), Array.isArray(point) && point.length === 2 ? mapPinUrl(point) : null].filter(Boolean);
+  };
+  const rideFare = fare.rideFareSubtotalMinor ?? fare.totalMinor;
+  const optionalCharges = [
+    fare.platformFeeMinor ? `Platform Fee: ${fareAmount(fare.platformFeeMinor, fare.currency)}` : null,
+    fare.taxMinor ? `${fare.taxName || "Tax"}: ${fareAmount(fare.taxMinor, fare.currency)}` : null,
+  ].filter(Boolean);
+  const instructions = trip.instructions ? [`Additional Instructions: ${trip.instructions}`] : [];
+
+  return [
+    "🚖 *TOWNNEED TRANSPORT*",
+    "_Your Home. Our Service._",
+    "━━━━━━━━━━━━━━━━━━━━",
+    "🟢 *New Ride Assigned*",
+    `Hello ${driverName}, a new ride has been assigned to you.`,
+    "",
+    `*Booking ID:* ${transportBookingReference(booking.id)}`,
+    "━━━━━━━━━━━━━━━━━━━━",
+    "👤 *Customer Details*",
+    `Name: ${booking.customerName || "Customer"}`,
+    `Mobile: ${booking.customerMobile || "Not available"}`,
+    "━━━━━━━━━━━━━━━━━━━━",
+    "📍 *Pickup Location*",
+    ...location("pickup"),
+    "",
+    "🏁 *Drop Location*",
+    ...location("drop"),
+    "━━━━━━━━━━━━━━━━━━━━",
+    "🚘 *Ride Details*",
+    `Vehicle: ${trip.vehicleName || "Transport vehicle"}`,
+    `Distance: ${(Number(trip.distanceMetres || 0) / 1000).toFixed(2)} km`,
+    `Estimated Time: ${Math.ceil(Number(trip.durationSeconds || 0) / 60)} min`,
+    ...(trip.loading ? [`Loading: ${trip.loading.type || "Goods"}, ${trip.loading.weightKg || 0} kg, helper ${trip.loading.helper ? "required" : "not required"}.`] : []),
+    "━━━━━━━━━━━━━━━━━━━━",
+    "💰 *Payment Details*",
+    `Ride Fare: ${fareAmount(rideFare, fare.currency)}`,
+    ...optionalCharges,
+    `*Total Cash to Collect: ${fareAmount(fare.totalMinor, fare.currency)}*`,
+    "Payment Method: Cash",
+    "━━━━━━━━━━━━━━━━━━━━",
+    "⚠️ *Important Instructions*",
+    "Please call the customer and confirm the pickup location before proceeding.",
+    ...instructions,
+    "",
+    "Thank you for partnering with *TownNeed.*",
+    "🤝 _Have a safe ride!_",
+  ].join("\n");
+}
+
+export function whatsappLink(booking, assignment) {
+  return whatsappMessageLink(assignment.whatsapp, transportWhatsAppMessage(booking, assignment));
 }

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { BarChart3, ChevronDown, ChevronRight, ClipboardList, FolderTree, Headset, LayoutDashboard, MapPin, Menu, Settings, Truck, UserRound, Users, Wrench, X } from "lucide-react";
+import { BarChart3, ChevronDown, ChevronRight, ClipboardList, FileText, FolderTree, Headset, LayoutDashboard, MapPin, Menu, Settings, Truck, UserRound, Users, Wrench, X } from "lucide-react";
 import { ADMIN_AUTH_COOKIE, ADMIN_AUTH_STORAGE_KEY, clearBrowserCookie, decodeJwtPayload, readStoredAuthToken } from "@/lib/session";
 
 const links = [
@@ -13,6 +13,7 @@ const links = [
     { href: "/admin/transport", label: "Transport Dashboard", icon: LayoutDashboard },
     { href: "/admin/transport/bookings", label: "Transport Bookings", icon: ClipboardList },
     { href: "/admin/transport/availability", label: "City Availability", icon: MapPin },
+    { href: "/admin/transport/auto-assignment", label: "Auto Assignment", icon: Settings },
     { href: "/admin/transport#vehicle-types", label: "Vehicle Types", icon: Truck },
     { href: "/admin/transport#service-area", label: "Service Area", icon: MapPin },
     { href: "/admin/transport#fare-management", label: "Fare Management", icon: BarChart3 },
@@ -30,6 +31,7 @@ const links = [
   { href: "/admin/customers", label: "Customers", icon: UserRound },
   { href: "/admin/support", label: "Support", icon: Headset },
   { href: "/admin/reports", label: "Reports", icon: BarChart3 },
+  { href: "/admin/policies", label: "Policies", icon: FileText },
   { href: "/admin/settings", label: "Settings", icon: Settings },
 ];
 

@@ -6,6 +6,7 @@ const { TransportRequestError } = require("./transport-error");
 const { resolveFeeTaxConfig, applyFeeTax } = require("./fee-tax");
 const { bookingAssessment, requirement, walletAvailable, reserveWallet, settleWallet } = require("./wallet");
 const { sendTransportBookingTelegramNotification } = require("../telegram");
+const { settingsFor, offerNextDriver } = require("./auto-assignment");
 
 const live = ["assigned", "confirmed"];
 const states = ["requested", "assigned", "confirmed", "picked_up", "completed", "cancelled"];
@@ -134,20 +135,27 @@ function tripInput(body, type) {
   };
 }
 
-const details = { assignments: { orderBy: { createdAt: "desc" } }, history: { orderBy: { id: "asc" } } };
+const details = {
+  assignments: { orderBy: { createdAt: "desc" } },
+  history: { orderBy: { id: "asc" } },
+};
 
-function customerView(booking) {
+function customerView(booking, vehicleType = null) {
   const { assignments, history, ...record } = booking;
   const trip = { ...record.trip, vehicleName: displayVehicleName(record.trip?.vehicleName) };
+  const currentAssignment = assignments.find((item) => !item.releasedAt);
   const confirmed = ["confirmed", "picked_up", "completed"].includes(record.status)
     ? assignments.find((item) => item.confirmedAt && (!item.releasedAt || record.status === "completed"))
     : null;
-  return { id: record.id, cityKey: record.cityKey, trip, fare: record.fare, status: record.status,
+  const visibleDriver = confirmed || (record.status === "assigned" ? currentAssignment : null);
+  return { id: record.id, cityKey: record.cityKey, vehicleTypeId: record.vehicleTypeId,
+    vehicleImage: vehicleType?.image || vehicleType?.subcategory?.image || null,
+    trip, fare: record.fare, status: record.status,
     cashCollectedAt: record.cashCollectedAt, createdAt: record.createdAt,
     history: history.map(({ toStatus, event, createdAt, reason }) => ({
       toStatus, event, createdAt, reason: event === "cancel" ? reason : null,
     })),
-    driver: confirmed ? { name: confirmed.vendorName, mobile: confirmed.mobile, registrationNumber: confirmed.registrationNumber } : null };
+    driver: visibleDriver ? { name: visibleDriver.vendorName, mobile: visibleDriver.mobile, registrationNumber: visibleDriver.registrationNumber } : null };
 }
 
 function bookingFor(db, id, userId) {
@@ -274,7 +282,10 @@ function customerRouter(getRoadRoute) {
             vehicleTypeId: quote.vehicleTypeId,
             active: true,
             verification: "verified",
-            assignments: { none: { reservation: { isNot: null } } },
+            // A vehicle is unavailable only while it has a current assignment.
+            // Do not inspect the reservation relation here: released assignments
+            // are historical records and must not make a driver unavailable forever.
+            assignments: { none: { releasedAt: null } },
             vendor: {
               availabilityStatus: "available",
               transportVerification: "verified",
@@ -285,7 +296,8 @@ function customerRouter(getRoadRoute) {
           include: { vendor: true, vehicleType: true },
         });
         const eligibleVehicle = eligibleVehicles.find((vehicle) => eligible(vehicle, { cityKey: quote.cityKey, vehicleTypeId: quote.vehicleTypeId, trip: quote.trip }));
-        if (!eligibleVehicle) reject("No eligible driver or vehicle is available for this city and vehicle type.", 409);
+        const automaticSettings = await settingsFor(tx, quote.cityKey, quote.vehicleTypeId);
+        if (!eligibleVehicle && !automaticSettings?.enabled) reject("No eligible driver or vehicle is available for this city and vehicle type.", 409);
         const account = await tx.userAccount.findUniqueOrThrow({ where: { id: userId } });
         if (!/^\d{10}$/.test(String(account.contactNumber || ""))) reject("A valid 10-digit phone number is required.", 422);
         const customerName = text(req.body?.customerName ?? account.fullName ?? "Customer", 120, "customer name");
@@ -306,6 +318,7 @@ function customerRouter(getRoadRoute) {
         }, include: details });
       });
       await sendTransportBookingTelegramNotification(booking);
+      offerNextDriver(db, booking.id).catch((error) => console.error(`[auto-assignment] failed for ${booking.id}:`, error.message));
       return customerView(booking);
     } catch (error) {
       if (error.code !== "P2002") throw error;
@@ -319,16 +332,23 @@ function customerRouter(getRoadRoute) {
     const page = positive(Number(req.query.page ?? 1), "page");
     const bookings = await db.transportBooking.findMany({ where: { userId: session.userId },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 25, skip: (page - 1) * 25, include: details });
-    return bookings.map(customerView);
+    const vehicleTypes = await db.transportVehicleType.findMany({
+      where: { id: { in: [...new Set(bookings.map((booking) => booking.vehicleTypeId))] } },
+      select: { id: true, image: true, subcategory: { select: { image: true } } },
+    });
+    const byId = new Map(vehicleTypes.map((vehicleType) => [vehicleType.id, vehicleType]));
+    return bookings.map((booking) => customerView(booking, byId.get(booking.vehicleTypeId)));
   }, customerToken));
 
   router.get("/bookings/:id", routeHandler(async (db, req, session) => {
     const booking = await bookingFor(db, req.params.id, session.userId);
     if (!booking) reject("Booking not found.", 404);
-    return customerView(booking);
+    const vehicleType = await db.transportVehicleType.findUnique({ where: { id: booking.vehicleTypeId }, select: { id: true, image: true, subcategory: { select: { image: true } } } });
+    return customerView(booking, vehicleType);
   }, customerToken));
 
-  router.post("/bookings/:id/cancel", routeHandler((db, req, session) => db.$transaction(async (tx) => {
+  router.post("/bookings/:id/cancel", routeHandler(async (db, req, session) => {
+    const result = await db.$transaction(async (tx) => {
     const booking = await bookingFor(tx, req.params.id, session.userId);
     if (!booking) reject("Booking not found.", 404);
     if (!["requested", ...live].includes(booking.status)) reject("This ride can no longer be cancelled online.", 409);
@@ -339,8 +359,11 @@ function customerRouter(getRoadRoute) {
       bookingId: booking.id, fromStatus: booking.status, toStatus: "cancelled",
       actor: `customer:${session.userId}`, event: "cancel", reason,
     } });
-    return customerView(await bookingFor(tx, booking.id, session.userId));
-  }), customerToken));
+    return { booking: await bookingFor(tx, booking.id, session.userId), reason };
+    });
+    await sendTransportBookingTelegramNotification(result.booking, { status: "Booking Cancelled", reason: result.reason });
+    return customerView(result.booking);
+  }, customerToken));
   return router;
 }
 

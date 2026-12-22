@@ -1,5 +1,5 @@
 const { Router } = require("express");
-const { isServiceBoundary } = require("./service-area");
+const { isServiceBoundary, isInsideServiceBoundary } = require("./service-area");
 const { validateConfig, DEFAULT_CONFIG } = require("./fee-tax");
 
 class ConfigurationError extends Error {
@@ -68,6 +68,55 @@ function registration(value) {
   const number = requiredText(value, "Registration number", 24).toUpperCase().replace(/[\s-]+/g, "");
   if (!/^[A-Z]{2}\d{1,2}[A-Z]{0,3}\d{4}$/.test(number)) throw new ConfigurationError("Enter a valid vehicle number, for example MP09AB1234.");
   return number;
+}
+
+function coordinate(value, name, minimum, maximum) {
+  const number = Number(value);
+  if (!Number.isFinite(number) || number < minimum || number > maximum) {
+    throw new ConfigurationError(`${name} must be between ${minimum} and ${maximum}.`);
+  }
+  return number;
+}
+
+function assignmentStrategy(value) {
+  if (!["nearest", "round_robin", "least_assigned", "first_available", "manual"].includes(value)) {
+    throw new ConfigurationError("Select a valid assignment strategy.");
+  }
+  return value;
+}
+
+function assignmentSettings(body, current = {}) {
+  const primaryRadiusKm = Number(body.primaryRadiusKm ?? current.primaryRadiusKm ?? 3);
+  const extendedRadiusKm = Number(body.extendedRadiusKm ?? current.extendedRadiusKm ?? 5);
+  if (!Number.isFinite(primaryRadiusKm) || primaryRadiusKm <= 0 || primaryRadiusKm > 100) {
+    throw new ConfigurationError("Primary search radius must be between 0 and 100 km.");
+  }
+  if (!Number.isFinite(extendedRadiusKm) || extendedRadiusKm < primaryRadiusKm || extendedRadiusKm > 200) {
+    throw new ConfigurationError("Extended search radius must be at least the primary radius and at most 200 km.");
+  }
+  const values = {
+    enabled: flag(body.enabled ?? current.enabled ?? false, "Auto assignment"),
+    strategy: assignmentStrategy(body.strategy ?? current.strategy ?? "nearest"),
+    primaryRadiusKm, extendedRadiusKm,
+    maxAttempts: integer(body.maxAttempts ?? current.maxAttempts ?? 5, "Maximum attempts", 1, 20),
+    reminderMinutes: integer(body.reminderMinutes ?? current.reminderMinutes ?? 5, "Reminder time", 1, 1440),
+    responseTimeoutMinutes: integer(body.responseTimeoutMinutes ?? current.responseTimeoutMinutes ?? 10, "Response timeout", 1, 1440),
+    maxBookingWaitMinutes: integer(body.maxBookingWaitMinutes ?? current.maxBookingWaitMinutes ?? 30, "Maximum booking wait", 1, 2880),
+    expandRadius: flag(body.expandRadius ?? current.expandRadius ?? true, "Radius expansion"),
+    walletValidation: flag(body.walletValidation ?? current.walletValidation ?? true, "Wallet validation"),
+    telegramNotification: flag(body.telegramNotification ?? current.telegramNotification ?? true, "Telegram notification"),
+    telegramAdminNotification: flag(body.telegramAdminNotification ?? current.telegramAdminNotification ?? true, "Admin Telegram notification"),
+    manualOverride: flag(body.manualOverride ?? current.manualOverride ?? true, "Manual override"),
+    automaticReassignment: flag(body.automaticReassignment ?? current.automaticReassignment ?? true, "Automatic reassignment"),
+    automaticCancellation: flag(body.automaticCancellation ?? current.automaticCancellation ?? false, "Automatic cancellation"),
+  };
+  if (values.reminderMinutes >= values.responseTimeoutMinutes) {
+    throw new ConfigurationError("Reminder time must be before the response timeout.");
+  }
+  if (values.responseTimeoutMinutes > values.maxBookingWaitMinutes) {
+    throw new ConfigurationError("Response timeout cannot exceed the maximum booking wait.");
+  }
+  return values;
 }
 
 function fareValues(body) {
@@ -152,6 +201,34 @@ function createTransportConfigRouter(requireAdminSession) {
     return { rows, totals: { cities: rows.length, enabled: rows.filter((row) => row.enabled).length,
       disabled: rows.filter((row) => !row.enabled).length, activeVehicles: rows.reduce((sum, row) => sum + row.activeVehicles, 0),
       activeDrivers: rows.reduce((sum, row) => sum + row.availableDrivers, 0) } };
+  }));
+
+  router.get("/auto-assignment/:cityKey", handle(async (db, { params }) => {
+    const cityKey = decodeURIComponent(params.cityKey || "").trim().toLowerCase();
+    const city = await db.city.findUnique({ where: { key: cityKey }, select: { key: true, name: true } });
+    if (!city) throw new ConfigurationError("City not found.", 404);
+    const settings = await db.transportAutoAssignmentSetting.findMany({
+      where: { cityKey }, orderBy: { vehicleTypeId: "asc" },
+      include: { vehicleType: { include: { subcategory: { select: { label: true } } } } },
+    });
+    return { city, settings };
+  }));
+
+  router.put("/auto-assignment/:cityKey", handle(async (db, { params, body }) => {
+    const cityKey = decodeURIComponent(params.cityKey || "").trim().toLowerCase();
+    const city = await db.city.findUnique({ where: { key: cityKey }, select: { key: true } });
+    if (!city) throw new ConfigurationError("City not found.", 404);
+    const vehicleTypeId = body.vehicleTypeId == null || body.vehicleTypeId === ""
+      ? null : id(body.vehicleTypeId);
+    if (vehicleTypeId) {
+      const vehicleType = await db.transportVehicleType.findUnique({ where: { id: vehicleTypeId }, select: { id: true } });
+      if (!vehicleType) throw new ConfigurationError("Vehicle type not found.", 404);
+    }
+    const existing = await db.transportAutoAssignmentSetting.findFirst({ where: { cityKey, vehicleTypeId } });
+    const values = { ...assignmentSettings(body, existing || {}), updatedBy: "admin" };
+    return existing
+      ? db.transportAutoAssignmentSetting.update({ where: { id: existing.id }, data: values })
+      : db.transportAutoAssignmentSetting.create({ data: { cityKey, vehicleTypeId, ...values } });
   }));
 
   router.patch("/city-availability/:cityKey", handle(async (db, { params, body }) => {
@@ -264,10 +341,45 @@ function createTransportConfigRouter(requireAdminSession) {
   router.get("/vendors", handle(async (db) => db.vendor.findMany({
     where: { transportVehicles: { some: {} } },
     select: { id: true, name: true, city: true, mobileNumber: true, availabilityStatus: true, transportVerification: true,
+      baseLocationAddress: true, baseLatitude: true, baseLongitude: true, basePlaceId: true, baseLocationConfirmed: true,
+      baseLocationUpdatedAt: true, automaticRideNotifications: true, transportNotificationMethod: true, telegramConnection: { select: { status: true, connectedAt: true, disconnectedAt: true } },
       transportLicence: true, transportWallet: { select: { balanceMinor: true, reservedMinor: true, active: true } },
       transportVehicles: { include: { vehicleType: { include: { subcategory: true } } } } },
     orderBy: { name: "asc" },
   })));
+
+  router.put("/vendors/:id/base-location", handle(async (db, { params, body }) => {
+    const vendorId = id(params.id);
+    const vendor = await db.vendor.findUnique({ where: { id: vendorId }, select: { id: true, city: true } });
+    if (!vendor) throw new ConfigurationError("Transport driver not found.", 404);
+    const confirmed = flag(body.confirmed, "Location confirmed");
+    if (!confirmed) {
+      return db.vendor.update({ where: { id: vendorId }, data: {
+        baseLocationAddress: null, baseLatitude: null, baseLongitude: null, basePlaceId: null,
+        baseLocationConfirmed: false, baseLocationUpdatedAt: new Date(),
+      } });
+    }
+    const address = requiredText(body.address, "Base location address", 500);
+    const latitude = coordinate(body.latitude, "Latitude", -90, 90);
+    const longitude = coordinate(body.longitude, "Longitude", -180, 180);
+    const city = await db.city.findFirst({ where: { name: { equals: vendor.city || "", mode: "insensitive" } }, select: { key: true } });
+    const area = city && await db.transportServiceArea.findUnique({ where: { cityKey: city.key }, select: { active: true, boundary: true } });
+    if (!area?.active || !isServiceBoundary(area.boundary) || !isInsideServiceBoundary([longitude, latitude], area.boundary)) {
+      throw new ConfigurationError("Base location must be inside the driver's active transport service area.", 422);
+    }
+    return db.vendor.update({ where: { id: vendorId }, data: {
+      baseLocationAddress: address, baseLatitude: latitude, baseLongitude: longitude,
+      basePlaceId: optionalText(body.placeId, "Google Place ID", 300), baseLocationConfirmed: true,
+      baseLocationUpdatedAt: new Date(),
+    } });
+  }));
+
+  router.patch("/vendors/:id/automatic-notifications", handle(async (db, { params, body }) => {
+    const vendorId = id(params.id);
+    const method = body.method ?? (body.enabled ? "telegram" : "whatsapp");
+    if (!["telegram", "whatsapp", "both"].includes(method)) throw new ConfigurationError("Select a valid notification method.");
+    return db.vendor.update({ where: { id: vendorId }, data: { transportNotificationMethod: method, automaticRideNotifications: method !== "whatsapp" }, select: { id: true, automaticRideNotifications: true, transportNotificationMethod: true } });
+  }));
 
   router.put("/vendors/:id/verification", handle((db, { params, body }) => db.vendor.update({
     where: { id: id(params.id) },
@@ -275,18 +387,23 @@ function createTransportConfigRouter(requireAdminSession) {
     select: { id: true, transportVerification: true },
   })));
 
-  router.post("/vendors/:id/vehicles", handle((db, { params, body }) => db.transportVehicle.create({
-    data: {
-      vendorId: id(params.id),
-      vehicleTypeId: integer(body.vehicleTypeId, "Vehicle type", 1),
-      registrationNumber: registration(body.registrationNumber),
-      image: optionalText(body.image, "Vehicle image", 1000),
-      passengerCapacity: capacity(body.passengerCapacity, "Passenger capacity"),
-      loadingCapacityKg: capacity(body.loadingCapacityKg, "Loading capacity"),
-      documents: documents(body.documents),
-    },
-    select: { id: true, registrationNumber: true, vendorId: true },
-  })));
+  router.post("/vendors/:id/vehicles", handle(async (db, { params, body }) => {
+    const vendorId = id(params.id);
+    const vehicle = await db.transportVehicle.create({
+      data: {
+        vendorId,
+        vehicleTypeId: integer(body.vehicleTypeId, "Vehicle type", 1),
+        registrationNumber: registration(body.registrationNumber),
+        image: optionalText(body.image, "Vehicle image", 1000),
+        passengerCapacity: capacity(body.passengerCapacity, "Passenger capacity"),
+        loadingCapacityKg: capacity(body.loadingCapacityKg, "Loading capacity"),
+        documents: documents(body.documents),
+      },
+      select: { id: true, registrationNumber: true, vendorId: true },
+    });
+    await db.transportWallet.upsert({ where: { vendorId }, create: { vendorId }, update: {} });
+    return vehicle;
+  }));
 
   router.patch("/vehicles/:id", handle(async (db, { params, body }) => {
     const values = {};

@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { Copy } from "lucide-react";
 import { apiJson } from "@/lib/api";
 
 const TAB_CONFIG = [
@@ -216,6 +217,69 @@ function WhatsAppNotifyPanel({ vendorName, vendorWhatsapp, fields, whatsappStatu
   );
 }
 
+function serviceMapsUrl(address, locality) {
+  const query = [address, locality].filter(Boolean).join(", ").trim();
+  return query ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}` : "";
+}
+
+function buildServiceWhatsAppMessage({ vendorName, bookingId, customerName, customerMobile, category, service, description, priority, address, locality, date, slot }) {
+  const location = [address, locality].filter(Boolean).join(", ");
+  const mapsUrl = serviceMapsUrl(address, locality);
+  return [
+    "🛠️ *TOWNNEED SERVICES*", "*Your Home. Our Service.*", "━━━━━━━━━━━━━━━━",
+    "🟢 *New Service Assigned*", `Hello ${vendorName}, a new service booking has been assigned to you.`, "",
+    `*Booking ID:* ${bookingId}`, "━━━━━━━━━━━━━━━━", "👤 *Customer Details*",
+    customerName ? `Name: ${customerName}` : null, customerMobile ? `Mobile: ${customerMobile}` : null,
+    "━━━━━━━━━━━━━━━━", "🔧 *Service Details*", category ? `Category: ${category}` : null,
+    service ? `Service: ${service}` : null, description ? `Issue: ${description}` : null,
+    priority ? `Priority: ${priority}` : null, "━━━━━━━━━━━━━━━━", "📍 *Service Location*",
+    location || null, mapsUrl || null, "━━━━━━━━━━━━━━━━", "📅 *Appointment Details*",
+    date ? `Date: ${date}` : null, slot ? `Time Slot: ${slot}` : null, "━━━━━━━━━━━━━━━━",
+    "⚠️ *Important Instructions*",
+    "Please call the customer to confirm the appointment and service requirements before visiting.",
+    "Complete the assigned service professionally and inform the TownNeed team once the work is completed.", "",
+    "Thank you for partnering with *TownNeed.*", "🤝 *Have a great day!*",
+  ].filter((line) => line !== null).join("\n");
+}
+
+function ServiceWhatsAppIcon({ size = 16 }) {
+  return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="currentColor"><path d="M20.5 3.5A11.86 11.86 0 0 0 12.06 0C5.5 0 .16 5.34.16 11.91c0 2.1.55 4.15 1.59 5.96L.06 24l6.27-1.64a11.9 11.9 0 0 0 5.73 1.46h.01c6.56 0 11.9-5.34 11.9-11.91 0-3.18-1.23-6.17-3.47-8.41ZM12.07 21.8h-.01a9.9 9.9 0 0 1-5.05-1.38l-.36-.21-3.72.97.99-3.62-.23-.37a9.9 9.9 0 1 1 8.38 4.61Zm5.43-7.42c-.3-.15-1.77-.87-2.05-.97-.27-.1-.47-.15-.67.15-.2.3-.77.97-.94 1.17-.17.2-.35.22-.65.07-.3-.15-1.25-.46-2.38-1.47-.88-.79-1.47-1.76-1.64-2.06-.17-.3-.02-.46.13-.61.14-.14.3-.35.45-.52.15-.2.2-.3.3-.5.1-.2.05-.37-.02-.52-.07-.15-.67-1.61-.92-2.2-.24-.58-.49-.5-.67-.51h-.57c-.2 0-.52.07-.79.37-.27.3-1.04 1.02-1.04 2.49s1.07 2.89 1.22 3.09c.15.2 2.1 3.2 5.09 4.49.71.31 1.26.49 1.69.63.71.23 1.36.2 1.87.12.57-.08 1.77-.72 2.02-1.42.25-.7.25-1.3.17-1.42-.07-.12-.27-.2-.57-.35Z" /></svg>;
+}
+
+function ServiceWhatsAppNotifyPanel({ vendorName, vendorWhatsapp, fields, whatsappStatus, opened, marking, onOpened, onMarkSent }) {
+  const [copied, setCopied] = useState(false);
+  const [copyError, setCopyError] = useState("");
+  const digits = buildWhatsAppDigits(vendorWhatsapp);
+  const hasVendor = Boolean(String(vendorName || "").trim());
+  const validNumber = digits.length >= 8 && digits.length <= 15;
+  const message = hasVendor ? buildServiceWhatsAppMessage({ vendorName, ...fields }) : "";
+  const copy = async () => {
+    if (!message) return;
+    try {
+      if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(message);
+      else {
+        const textarea = document.createElement("textarea"); textarea.value = message; textarea.setAttribute("readonly", "");
+        textarea.style.position = "fixed"; textarea.style.opacity = "0"; document.body.appendChild(textarea); textarea.select();
+        if (!document.execCommand("copy")) throw new Error("Clipboard unavailable"); textarea.remove();
+      }
+      setCopyError(""); setCopied(true); setTimeout(() => setCopied(false), 2200);
+    } catch (_error) { setCopyError("Unable to copy the message. Please copy it manually."); }
+  };
+  const send = () => {
+    if (!message || !validNumber) return;
+    window.open(`https://wa.me/${digits}?text=${encodeURIComponent(message)}`, "_blank", "noopener,noreferrer"); onOpened?.();
+  };
+  return <div className="grid gap-3 rounded-[16px] border border-tn-border bg-tn-surface p-4">
+    <div className="flex items-center gap-3 border-b border-tn-border pb-3"><img src="/logo.png" alt="TownNeed" className="h-10 w-auto object-contain" /><div><p className="font-bold text-tn-blue-deep">Vendor WhatsApp Message</p><p className="text-xs text-tn-muted">{hasVendor ? `To: ${vendorName}` : "Please assign a vendor first."}</p></div></div>
+    {message ? <pre className="max-h-[28rem] overflow-y-auto whitespace-pre-wrap break-words rounded-xl bg-[#eaf7ee] p-3 text-xs leading-5 text-tn-ink">{message}</pre> : <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-800">Please assign a vendor first.</p>}
+    {hasVendor && !validNumber && <p className="text-xs font-semibold text-red-700">Vendor WhatsApp number is missing or invalid.</p>}
+    <div className="grid gap-2 sm:grid-cols-2"><button type="button" disabled={!message} onClick={copy} className="tn-btn tn-btn-outline justify-center gap-2"><Copy size={16} aria-hidden="true" /> {copied ? "Copied!" : "Copy Message"}</button><button type="button" disabled={!message || !validNumber} onClick={send} className="tn-btn justify-center gap-2 bg-[#16a34a] text-white hover:bg-[#15803d] disabled:cursor-not-allowed disabled:opacity-50"><ServiceWhatsAppIcon /> Send via WhatsApp</button></div>
+    {copied && <p role="status" className="text-center text-xs font-semibold text-tn-green-deep">Message copied successfully!</p>}
+    {copyError && <p role="alert" className="text-center text-xs font-semibold text-red-700">{copyError}</p>}
+    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-tn-border pt-2"><span className={`rounded-full border px-2.5 py-1 font-mono text-[11px] font-semibold ${whatsappStatus === "SENT" ? "border-tn-green-tint-2 bg-tn-green-tint text-tn-green-deep" : "border-tn-amber-tint bg-tn-amber-tint text-tn-amber"}`}>{whatsappStatus === "SENT" ? "Sent" : "Not sent"}</span><button type="button" onClick={onMarkSent} disabled={!opened || marking || whatsappStatus === "SENT"} className="tn-btn tn-btn-ghost py-2 text-[12.5px] disabled:cursor-not-allowed disabled:opacity-50">{marking ? "Saving..." : "✓ Mark WhatsApp as Sent"}</button></div>
+  </div>;
+}
+
 function toBoardCard(booking) {
   if (!booking) {
     return null;
@@ -223,11 +287,16 @@ function toBoardCard(booking) {
 
   return {
     id: booking.reference || booking.bookingId || String(booking.id),
+    bookingId: booking.bookingId || booking.reference || String(booking.id),
     service: booking.service,
+    serviceName: booking.serviceName || "",
     customer: booking.customerName,
     city: booking.city || null,
     zone: booking.locality,
     address: booking.address || null,
+    description: booking.description || "",
+    date: booking.date || "",
+    slot: booking.slot || "",
     urgency: booking.urgency === "urgent" ? "Urgent" : "Normal",
     time: booking.status === "completed" ? "Completed" : booking.date && booking.slot ? `${booking.date}, ${booking.slot}` : booking.slot || booking.date || "",
     distance: "TBD",
@@ -279,7 +348,7 @@ function DetailsModal({ card, loading, error, whatsappOpened, markingWhatsapp, o
   const hasVendor = Boolean(card.vendorDetail || card.vendorId);
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-tn-blue-deep/35 p-5 backdrop-blur-[2px]" onClick={onClose}>
+    <div className="fixed inset-0 z-[100] flex items-center justify-center overflow-y-auto bg-tn-blue-deep/35 p-5 backdrop-blur-[2px]" onClick={onClose}>
       <div className="max-h-[85vh] w-full max-w-[460px] overflow-y-auto rounded-[16px] bg-white p-6 shadow-deep" onClick={(event) => event.stopPropagation()}>
         <div className="mb-4 flex items-center justify-between">
           <h3 className="text-[17px] font-bold text-tn-blue-deep">Booking details</h3>
@@ -313,10 +382,10 @@ function DetailsModal({ card, loading, error, whatsappOpened, markingWhatsapp, o
         {loading ? <p className="mt-3 text-[12.5px] text-tn-muted">Loading full details...</p> : null}
         {error ? <p className="mt-3 text-[12.5px] text-red-700">{error}</p> : null}
 
-        {hasFullDetails && hasVendor ? (
+        {hasFullDetails ? (
           <div className="mt-4">
-            <WhatsAppNotifyPanel
-              vendorName={card.vendorName || "Vendor"}
+            <ServiceWhatsAppNotifyPanel
+              vendorName={card.vendorName || ""}
               vendorWhatsapp={card.vendorDetail?.whatsappNumber}
               whatsappStatus={card.whatsappStatus}
               opened={whatsappOpened}
@@ -325,12 +394,16 @@ function DetailsModal({ card, loading, error, whatsappOpened, markingWhatsapp, o
               onMarkSent={onMarkSent}
               fields={{
                 bookingId: card.bookingId || card.id,
-                service: card.serviceName || card.service,
+                category: card.service || "",
+                service: card.serviceName || "",
                 customerName: card.customer,
                 customerMobile: card.contactNumber,
-                location: card.address ? `${card.address}, ${card.zone}` : card.zone,
-                schedule: card.time,
-                requirement: card.description || card.note,
+                description: card.description || "",
+                priority: card.urgency,
+                address: card.address,
+                locality: card.zone,
+                date: extractDatePart(card.date || card.time),
+                slot: card.slot || card.time,
               }}
             />
           </div>
@@ -491,8 +564,8 @@ function AssignmentModal({
 
   if (assignedBooking) {
     return (
-      <div className="fixed inset-0 z-[100] flex items-center justify-center bg-tn-blue-deep/35 p-5 backdrop-blur-[2px]">
-        <div className="w-full max-w-[440px] rounded-[22px] bg-tn-surface p-6 shadow-deep">
+      <div className="fixed inset-0 z-[100] flex items-center justify-center overflow-y-auto bg-tn-blue-deep/35 p-5 backdrop-blur-[2px]">
+        <div className="my-5 max-h-[calc(100vh-2.5rem)] w-full max-w-[440px] overflow-y-auto rounded-[22px] bg-tn-surface p-6 shadow-deep">
           <div className="mb-4 flex items-center justify-between">
             <h3 className="text-[17px]">Vendor assigned</h3>
             <button type="button" onClick={onClose} className="text-[18px] text-tn-muted">
@@ -504,8 +577,8 @@ function AssignmentModal({
             <span className="font-semibold">{assignedVendorRecord?.name || assignedBooking.vendorName}</span> has been assigned to this booking.
           </div>
 
-          <WhatsAppNotifyPanel
-            vendorName={assignedVendorRecord?.name || assignedBooking.vendorName || "Vendor"}
+          <ServiceWhatsAppNotifyPanel
+            vendorName={assignedVendorRecord?.name || assignedBooking.vendorName || ""}
             vendorWhatsapp={assignedVendorRecord?.whatsappNumber}
             whatsappStatus={assignedBooking.whatsappStatus}
             opened={whatsappOpened}
@@ -514,12 +587,16 @@ function AssignmentModal({
             onMarkSent={onMarkSent}
             fields={{
               bookingId: assignedBooking.bookingId,
-              service: assignedBooking.serviceName || assignedBooking.service,
+              category: assignedBooking.service,
+              service: assignedBooking.serviceName || "",
               customerName: assignedBooking.customerName,
               customerMobile: assignedBooking.contactNumber,
-              location: assignedBooking.address ? `${assignedBooking.address}, ${assignedBooking.locality}` : assignedBooking.locality,
-              schedule: `${assignedBooking.date}, ${assignedBooking.slot}`,
-              requirement: assignedBooking.description,
+              description: assignedBooking.description || "",
+              priority: assignedBooking.urgency === "urgent" ? "Urgent" : "Normal",
+              address: assignedBooking.address,
+              locality: assignedBooking.locality,
+              date: assignedBooking.date,
+              slot: assignedBooking.slot,
             }}
           />
 
@@ -532,8 +609,8 @@ function AssignmentModal({
   }
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-tn-blue-deep/35 p-5 backdrop-blur-[2px]">
-      <div className="w-full max-w-[440px] rounded-[22px] bg-tn-surface p-6 shadow-deep">
+    <div className="fixed inset-0 z-[100] flex items-center justify-center overflow-y-auto bg-tn-blue-deep/35 p-5 backdrop-blur-[2px]">
+      <div className="my-5 max-h-[calc(100vh-2.5rem)] w-full max-w-[440px] overflow-y-auto rounded-[22px] bg-tn-surface p-6 shadow-deep">
         <div className="mb-4 flex items-center justify-between">
           <h3 className="text-[17px]">Confirm assignment</h3>
           <button type="button" onClick={onClose} className="text-[18px] text-tn-muted">

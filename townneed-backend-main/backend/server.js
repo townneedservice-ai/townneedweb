@@ -1,10 +1,18 @@
 const { createServer } = require("http");
+const dns = require("dns");
 const { Server } = require("socket.io");
 const { prisma } = require("./prisma");
 const app = require("./app");
 const { ensureCategoryTreeSchema, ensureVendorSchema, seedDatabase } = require("./data");
 const { ensureCustomerAuthSchema, normalizeExistingBookingStatuses, verifyJwt } = require("./auth");
 const support = require("./support");
+const { processAutomaticAssignments } = require("./transport/auto-assignment");
+const { startDriverTelegramPolling } = require("./transport/telegram-driver");
+
+// On some Windows networks api.telegram.org advertises an IPv6 address that
+// Node's fetch cannot route, while curl correctly falls back to IPv4. Prefer
+// IPv4 for Telegram polling and message delivery.
+dns.setDefaultResultOrder("ipv4first");
 
 const port = Number.parseInt(process.env.PORT || "4000", 10);
 
@@ -59,6 +67,9 @@ async function start() {
     });
   }
 
+  // Start polling only after the runtime schema/seed checks are complete.
+  startDriverTelegramPolling(prisma);
+
   const httpServer = createServer(app);
 
   const io = new Server(httpServer, {
@@ -69,6 +80,11 @@ async function start() {
   });
 
   app.locals.io = io;
+
+  const assignmentWorker = setInterval(() => {
+    processAutomaticAssignments(prisma).catch((error) => console.error("[auto-assignment] worker failed:", error.message));
+  }, 30_000);
+  assignmentWorker.unref?.();
 
   let adminOnlineCount = 0;
 
