@@ -357,7 +357,7 @@ export function CustomerChrome({ active = "home", children, showFooter = true })
       {showFooter ? (
         <footer className="mt-20 border-t border-white/5 bg-tn-blue-deep py-16 pb-28 text-white/70 lg:pb-12">
           <div className="tn-container">
-            <div className="grid gap-10 pb-12 md:grid-cols-2 lg:grid-cols-4">
+            <div className="grid gap-10 pb-12 md:grid-cols-2 lg:grid-cols-5">
               <div className="lg:col-span-1">
                 <Link href="/" className="flex items-center">
                   <img src="/logo.png" alt="TownNeed" className="h-8 w-auto brightness-0 invert" />
@@ -389,6 +389,12 @@ export function CustomerChrome({ active = "home", children, showFooter = true })
                   <li><Link href="/support/new" className="transition-colors hover:text-white">Raise a Ticket</Link></li>
                   <li><Link href="/help" className="transition-colors hover:text-white">Help Center</Link></li>
                   <li><Link href="/cancellation" className="transition-colors hover:text-white">Cancellations</Link></li>
+                  <li><Link href="/contact" className="transition-colors hover:text-white">Contact Us</Link></li>
+                </ul>
+              </div>
+              <div>
+                <h5 className="mb-4 text-[13px] font-bold uppercase tracking-wider text-white">Policies</h5>
+                <ul className="space-y-2.5 text-[14px]">
                   <li><Link href="/policies/privacy-policy" className="transition-colors hover:text-white">Privacy Policy</Link></li>
                   <li><Link href="/policies/terms-and-conditions" className="transition-colors hover:text-white">Terms &amp; Conditions</Link></li>
                   <li><Link href="/policies/cancellation-refund" className="transition-colors hover:text-white">Cancellation &amp; Refund</Link></li>
@@ -397,7 +403,6 @@ export function CustomerChrome({ active = "home", children, showFooter = true })
                   <li><Link href="/policies/payment-policy" className="transition-colors hover:text-white">Payment Policy</Link></li>
                   <li><Link href="/policies/grievance-redressal" className="transition-colors hover:text-white">Grievance Redressal</Link></li>
                   <li><Link href="/policies/cookie-policy" className="transition-colors hover:text-white">Cookie Policy</Link></li>
-                  <li><Link href="/contact" className="transition-colors hover:text-white">Contact Us</Link></li>
                 </ul>
               </div>
             </div>

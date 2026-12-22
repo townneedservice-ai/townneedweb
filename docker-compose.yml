@@ -25,6 +25,8 @@ services:
         condition: service_healthy
     expose:
       - "4000"
+    ports:
+      - "4000:4000"
     volumes:
       - uploads_data:/app/public/uploads
 

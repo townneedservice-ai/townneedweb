@@ -91,15 +91,15 @@ export function AdminPoliciesClient() {
       {notice && <p role="status" className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</p>}
 
       {loading ? <div className="rounded-2xl border border-tn-border bg-white p-8 text-center text-sm text-tn-muted">Loading policies…</div> : (
-        <div className="grid gap-6 xl:grid-cols-[260px_minmax(0,1fr)]">
-          <aside className="rounded-2xl border border-tn-border bg-white p-3">
+        <div className="grid min-w-0 gap-6 xl:grid-cols-[280px_minmax(0,1fr)]">
+          <aside className="min-w-0 rounded-2xl border border-tn-border bg-white p-3">
             <h3 className="px-3 py-2 text-sm font-bold text-tn-blue-deep">Policy pages</h3>
             <div className="grid gap-1">
-              {policies.map((policy) => <button type="button" key={policy.slug} onClick={() => setSelectedSlug(policy.slug)} className={`flex items-center justify-between rounded-xl px-3 py-2.5 text-left text-sm font-semibold ${policy.slug === selectedSlug ? "bg-tn-blue text-white" : "text-tn-ink hover:bg-tn-bg"}`}><span className="flex min-w-0 items-center gap-2"><FileText size={16} className="shrink-0" /> <span className="truncate">{policy.title}</span></span><span className={`text-[10px] ${policy.slug === selectedSlug ? "text-white/80" : policy.published ? "text-emerald-700" : "text-tn-muted"}`}>{policy.published ? "Live" : "Draft"}</span></button>)}
+              {policies.map((policy) => <button type="button" key={policy.slug} onClick={() => setSelectedSlug(policy.slug)} className={`flex min-w-0 items-start justify-between gap-2 rounded-xl px-3 py-2.5 text-left text-sm font-semibold ${policy.slug === selectedSlug ? "bg-tn-blue text-white" : "text-tn-ink hover:bg-tn-bg"}`}><span className="flex min-w-0 items-start gap-2"><FileText size={16} className="mt-0.5 shrink-0" /> <span className="min-w-0 whitespace-normal break-words leading-5">{policy.title}</span></span><span className={`shrink-0 pt-0.5 text-[10px] ${policy.slug === selectedSlug ? "text-white/80" : policy.published ? "text-emerald-700" : "text-tn-muted"}`}>{policy.published ? "Live" : "Draft"}</span></button>)}
             </div>
           </aside>
 
-          <div className="grid gap-6">
+          <div className="grid min-w-0 gap-6">
             {selected && form && <form onSubmit={savePolicy} className="rounded-2xl border border-tn-border bg-white p-5 shadow-sm">
               <div className="mb-4 flex flex-wrap items-start justify-between gap-3"><div><h3 className="text-lg font-bold text-tn-blue-deep">Edit {selected.title}</h3><p className="mt-1 text-xs text-tn-muted">Public URL: /policies/{selected.slug}</p></div><label className="flex items-center gap-2 text-sm font-semibold"><input type="checkbox" checked={form.published} onChange={(event) => setForm((current) => ({ ...current, published: event.target.checked }))} /> Published</label></div>
               <label className="grid gap-1.5 text-sm font-semibold">Title<input className={input} maxLength={120} value={form.title} onChange={(event) => setForm((current) => ({ ...current, title: event.target.value }))} required /></label>
