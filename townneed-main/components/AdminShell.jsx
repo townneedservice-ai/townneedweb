@@ -25,6 +25,7 @@ const links = [
     { href: "/admin/transport#transport-settings", label: "Transport Settings", icon: Settings },
   ] },
   { href: "/admin/vendors", label: "Vendors", icon: Users },
+  { href: "/admin/vendor-registrations", label: "Vendor Requests", icon: FileText },
   { href: "/admin/services", label: "Services", icon: Wrench },
   { href: "/admin/categories", label: "Categories", icon: FolderTree },
   { href: "/admin/category-priority", label: "Category Priority", icon: BarChart3 },

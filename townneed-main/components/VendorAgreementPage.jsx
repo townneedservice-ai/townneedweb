@@ -1,0 +1,9 @@
+"use client";
+import { useEffect, useState } from "react";
+import { CustomerChrome } from "@/components/CustomerChrome";
+import { apiJson } from "@/lib/api";
+export function VendorAgreementPage() {
+  const [agreement, setAgreement] = useState(null); const [error, setError] = useState("");
+  useEffect(() => { apiJson("/api/v1/vendor-agreement/current").then((response) => setAgreement(response.data)).catch((err) => setError(err.message)); }, []);
+  return <CustomerChrome active="trust"><main className="tn-container py-12"><div className="mx-auto max-w-4xl rounded-[24px] border border-tn-border bg-white p-6 shadow-sm sm:p-10"><div className="mb-8 flex flex-wrap items-start justify-between gap-4"><div><p className="text-sm font-bold uppercase tracking-[0.16em] text-tn-blue">Vendor agreement</p><h1 className="mt-2 text-3xl font-bold text-tn-blue-deep">TownNeed Vendor &amp; Service Provider Agreement</h1></div>{agreement ? <span className="rounded-full bg-amber-50 px-3 py-1 text-xs font-bold text-amber-700">{agreement.published ? "Published" : "Draft for review"} · {agreement.version}</span> : null}</div>{error ? <p className="rounded-xl bg-red-50 p-4 text-red-700">{error}</p> : agreement ? <><p className="mb-6 rounded-xl bg-amber-50 p-4 text-sm text-amber-900">This agreement is a draft until TownNeed owner/advocate approval replaces the marked legal placeholders.</p><article className="whitespace-pre-wrap text-[15px] leading-7 text-tn-ink">{agreement.content}</article><div className="mt-8 flex gap-3"><button type="button" onClick={() => window.print()} className="tn-btn tn-btn-ghost">Print / save PDF</button><a href="/become-a-vendor" className="tn-btn tn-btn-primary">Register as vendor</a></div></> : <p className="text-tn-muted">Loading agreement…</p>}</div></main></CustomerChrome>;
+}

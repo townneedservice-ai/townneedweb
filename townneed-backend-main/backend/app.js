@@ -3133,6 +3133,7 @@ const transportBookings = require("./transport/booking-router");
 app.use("/api/v1/transport", transportLocations, transportBookings.customerRouter(transportLocations.getRoadRoute));
 app.use("/api/v1/admin/transport", transportBookings.adminRouter(requireAdminSession));
 app.use("/api/v1/admin/transport/wallet", require("./transport/wallet-router").walletRouter(requireAdminSession));
+app.use(require("./vendor-registration-router").createVendorRegistrationRouter(requireAdminSession));
 
 app.use((req, res) => {
   res.status(404).json({

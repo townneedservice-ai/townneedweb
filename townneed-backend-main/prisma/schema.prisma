@@ -267,6 +267,117 @@ model UserAccount {
   bookings      Booking[]
 }
 
+model VendorAgreementVersion {
+  id              String   @id @default(uuid())
+  version         String   @unique
+  effectiveDate   DateTime?
+  title           String
+  content         String   @db.Text
+  contentHash     String
+  published       Boolean  @default(false)
+  createdBy       String?
+  createdAt       DateTime @default(now())
+  acceptances     VendorAgreementAcceptance[]
+  applications    VendorRegistrationApplication[]
+
+  @@index([published])
+}
+
+model VendorRegistrationApplication {
+  id                    String   @id @default(uuid())
+  reference             String   @unique
+  status                String   @default("pending")
+  fullName              String
+  mobileNumber          String
+  whatsappNumber        String
+  email                 String?
+  businessName          String?
+  categoryLabels        String[] @default([])
+  serviceDescription    String   @db.Text
+  workExperience        String?
+  state                 String
+  district              String
+  city                  String
+  address               String
+  pinCode               String
+  serviceArea           String
+  gstNumber             String?
+  identityProofType     String
+  documentStatus        String   @default("pending")
+  mobileVerificationStatus String @default("unverified")
+  verificationNotes     String?  @db.Text
+  correctionReason      String?  @db.Text
+  rejectionReason       String?  @db.Text
+  agreementVersionId    String
+  agreementAcceptedName String
+  agreementAcceptedContact String
+  agreementAcceptedAt   DateTime
+  agreementContentHash  String
+  approvedVendorId      Int?
+  reviewedBy            String?
+  reviewedAt            DateTime?
+  approvedBy            String?
+  approvedAt            DateTime?
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+  agreementVersion      VendorAgreementVersion @relation(fields: [agreementVersionId], references: [id], onDelete: Restrict)
+  documents             VendorApplicationDocument[]
+  agreementAcceptance   VendorAgreementAcceptance?
+  auditLogs             VendorApplicationAuditLog[]
+
+  @@index([status, createdAt])
+  @@index([mobileNumber])
+  @@index([whatsappNumber])
+  @@index([city])
+}
+
+model VendorApplicationDocument {
+  id            String   @id @default(uuid())
+  applicationId String
+  documentType  String
+  originalName  String
+  storagePath   String
+  mimeType      String
+  sizeBytes     Int
+  sha256        String
+  status        String   @default("pending")
+  reviewNote    String?
+  uploadedAt    DateTime @default(now())
+  application   VendorRegistrationApplication @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+
+  @@index([applicationId, documentType])
+}
+
+model VendorAgreementAcceptance {
+  id             String   @id @default(uuid())
+  applicationId  String   @unique
+  versionId      String
+  contentSnapshot String  @db.Text
+  contentHash    String
+  applicantName  String
+  contact        String
+  accepted       Boolean
+  acceptedAt     DateTime @default(now())
+  ipAddress      String?
+  userAgent      String?
+  application    VendorRegistrationApplication @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  version        VendorAgreementVersion @relation(fields: [versionId], references: [id], onDelete: Restrict)
+}
+
+model VendorApplicationAuditLog {
+  id            String   @id @default(uuid())
+  applicationId String
+  action        String
+  oldValues     Json?
+  newValues     Json?
+  reason        String?
+  actor         String
+  createdAt     DateTime @default(now())
+  application   VendorRegistrationApplication @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+
+  @@index([applicationId, createdAt])
+}
+
 enum CatalogBookingType {
   service
   transport
